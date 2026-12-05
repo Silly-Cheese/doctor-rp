@@ -1,0 +1,32 @@
+/* Northstar 5.0 — calm, compact, task-first visual layer */
+#mainView .nav-list .nmc-focus-toggle{display:block;width:calc(100% - 20px);margin:2px 10px 10px;padding:9px 12px;border:1px solid #55788b;border-radius:8px;color:#e3eff5;background:transparent;font:600 .78rem Inter,sans-serif;text-align:left;cursor:pointer}
+#mainView .nav-list .nmc-focus-toggle:hover{background:#234b61}
+#mainView .nav-list .nmc-focus-toggle:focus-visible{outline:2px solid #a5d9ef;outline-offset:2px}
+#mainView .nav-list.nmc-focus-mode .nmc-secondary-destination:not(.active),#mainView .nav-list.nmc-focus-mode .nmc-secondary-group{display:none!important}
+#mainView .sidebar-brand{padding:18px 16px}
+#mainView .nav-list .nav-group{margin-bottom:3px}
+#mainView .nav-list .nav-group-title-toggle{min-height:32px;padding:7px 11px;font-size:.72rem}
+#mainView .nav-list .nav-group-items .nav-item{min-height:36px;padding:8px 11px;font-size:.82rem}
+#mainView .topbar{min-height:64px;padding-block:10px;box-shadow:none}
+#mainView .topbar #pageTitle{font-size:1.12rem;font-weight:700}
+#mainView .content{background:#f4f7fa}
+#mainView #dashboardSection .welcome-row{margin:0 0 18px;padding:0;align-items:center}
+#mainView #dashboardSection .welcome-row h3{font-family:Inter,sans-serif;font-size:1.6rem;letter-spacing:-.035em;margin:4px 0}
+#mainView #dashboardSection .metric-grid{gap:10px;margin-bottom:18px}
+#mainView #dashboardSection .metric-card{padding:16px;border-radius:10px;box-shadow:none}
+#mainView #dashboardSection .metric-card strong{font:700 1.8rem Inter,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+#mainView #dashboardSection .metric-card span{font-size:.72rem;letter-spacing:0;text-transform:none}
+#mainView #dashboardSection .dashboard-grid{gap:14px}
+#mainView #dashboardSection .panel{border-radius:12px;box-shadow:none}
+#mainView #dashboardSection .quick-actions button{border-radius:8px;box-shadow:none}
+#mainView #patientsSection .nmc-registry-summary:empty,#mainView #patientsSection .nmc-integrity-toolbar:not(:has(button:not([hidden]))){display:none}
+#mainView .section-heading{gap:12px}
+#mainView .section-heading h3{letter-spacing:-.025em}
+#mainView .content-section :is(input,select,textarea,button):focus-visible{outline:2px solid #147ca7;outline-offset:2px}
+@media(max-width:650px){
+ #mainView #dashboardSection .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #mainView #dashboardSection .metric-card{padding:12px}
+ #mainView #dashboardSection .welcome-row{flex-wrap:wrap}
+ #mainView #dashboardSection .welcome-row h3{font-size:1.35rem}
+ #mainView .topbar{padding-inline:12px}
+}
