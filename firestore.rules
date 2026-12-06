@@ -218,8 +218,89 @@ service cloud.firestore {
                     && request.resource.data.initialized == true
                     && request.resource.data.initializedBy == request.auth.uid
                     && request.resource.data.facilityName == 'Northstar Medical Center';
-      allow update: if isAdministrator();
+      allow update: if isAdministrator() && request.resource.data.initializedBy == resource.data.initializedBy;
       allow delete: if false;
+    }
+
+    // The original founding UID is the sole fund administrator.
+    function isGraceOwner() {
+      return isActive() && request.auth.uid == founderUid();
+    }
+    function graceFundPath() {
+      return /databases/$(database)/documents/waiverGrace/fund;
+    }
+    function graceEventPath(id) {
+      return /databases/$(database)/documents/waiverGraceEvents/$(id);
+    }
+    function graceInvoicePath(id) {
+      return /databases/$(database)/documents/billingAccounts/$(id);
+    }
+    function gracePriorBalance() {
+      return exists(graceFundPath()) ? get(graceFundPath()).data.balanceCents : 0;
+    }
+    function validGraceDonation(e, id) {
+      let gift = get(/databases/$(database)/documents/nmcDonations/$(e.donationId)).data;
+      return id == 'donation-' + e.donationId
+        && gift.status == 'received' && gift.purpose == 'Patient care fund'
+        && gift.amountCents == e.amountCents;
+    }
+    function validGraceInvoice(e, id) {
+      let before = get(graceInvoicePath(e.invoiceId)).data;
+      let after = getAfter(graceInvoicePath(e.invoiceId)).data;
+      let audit = getAfter(/databases/$(database)/documents/billingAccounts/$(e.invoiceId)/events/$(id)).data;
+      return before.patientBalanceCents >= e.amountCents
+        && after.waivedCents == before.waivedCents + e.amountCents
+        && after.patientBalanceCents == before.patientBalanceCents - e.amountCents
+        && after.updatedAt == request.time && after.adjustmentAuditId == id
+        && audit.action == 'waiver-grace' && audit.amountCents == e.amountCents
+        && audit.actorUid == request.auth.uid && audit.createdAt == request.time;
+    }
+    function validGraceEvent(e, id) {
+      return e.keys().hasOnly(['kind','amountCents','reason','donationId','invoiceId','actorUid','createdAt'])
+        && e.amountCents is int && e.amountCents > 0 && e.amountCents <= 1000000000
+        && e.reason is string && e.reason.size() >= 5 && e.reason.size() <= 500
+        && e.actorUid == request.auth.uid && e.createdAt == request.time
+        && e.donationId is string && e.invoiceId is string
+        && (
+          (isGraceOwner() && e.invoiceId == '' && (
+            (e.kind in ['center','withdraw'] && e.donationId == '')
+            || (e.kind == 'donation' && validGraceDonation(e,id))
+          ))
+          || (isBillingManager() && e.kind == 'waiver' && e.donationId == '' && validGraceInvoice(e,id))
+        );
+    }
+    function validGraceFund(data) {
+      let e = getAfter(graceEventPath(data.lastEventId)).data;
+      return data.keys().hasOnly(['balanceCents','lastEventId','updatedAt','updatedBy'])
+        && data.balanceCents is int && data.balanceCents >= 0 && data.balanceCents <= 1000000000
+        && data.updatedAt == request.time && data.updatedBy == request.auth.uid
+        && !exists(graceEventPath(data.lastEventId))
+        && validGraceEvent(e,data.lastEventId)
+        && data.balanceCents == gracePriorBalance() + (e.kind in ['waiver','withdraw'] ? -e.amountCents : e.amountCents);
+    }
+    function graceWaiverLinked(id) {
+      let eventId = request.resource.data.adjustmentAuditId;
+      let e = getAfter(graceEventPath(eventId)).data;
+      return !exists(graceEventPath(eventId))
+        && e.kind == 'waiver' && e.invoiceId == id
+        && e.amountCents == request.resource.data.waivedCents - resource.data.waivedCents
+        && e.actorUid == request.auth.uid && e.createdAt == request.time
+        && getAfter(graceFundPath()).data.lastEventId == eventId
+        && getAfter(graceFundPath()).data.balanceCents == gracePriorBalance() - e.amountCents
+        && getAfter(graceFundPath()).data.updatedAt == request.time;
+    }
+    match /waiverGrace/fund {
+      allow read: if isBillingReader() || isGraceOwner();
+      allow create, update: if validGraceFund(request.resource.data);
+      allow delete: if false;
+    }
+    match /waiverGraceEvents/{eventId} {
+      allow read: if isBillingReader() || isGraceOwner();
+      allow create: if validGraceEvent(request.resource.data,eventId)
+        && getAfter(graceFundPath()).data.lastEventId == eventId
+        && getAfter(graceFundPath()).data.updatedAt == request.time
+        && getAfter(graceFundPath()).data.balanceCents == gracePriorBalance() + (request.resource.data.kind in ['waiver','withdraw'] ? -request.resource.data.amountCents : request.resource.data.amountCents);
+      allow update, delete: if false;
     }
 
     match /system/facility {
@@ -824,6 +905,7 @@ service cloud.firestore {
             && request.resource.data.updatedAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','cancelReason','cancelledBy','cancelledAt','updatedAt']))
           || (isAdministrator()
+            && !exists(/databases/$(database)/documents/waiverGraceEvents/$("donation-" + donationId))
             && resource.data.status == 'received'
             && request.resource.data.status == 'reversed'
             && request.resource.data.reversedBy == request.auth.uid
@@ -1031,6 +1113,7 @@ service cloud.firestore {
     match /billingAccounts/{encounterId} {
       allow read: if isBillingReader();
       allow create: if (isProvider() || isBillingManager())
+        && (request.resource.data.waivedCents == 0 || isGraceOwner())
         && request.resource.data.keys().hasOnly([
           'encounterId','patientId','patientName','invoiceNumber','lineItems',
           'chargeCents','insuranceEstimatedCents','insuranceReceivedCents',
@@ -1049,6 +1132,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/encounters/$(encounterId)).data.status == 'discharged';
       allow update: if isBillingManager()
         && billingInvariant(request.resource.data, encounterId)
+        && (isGraceOwner() || request.resource.data.waivedCents == resource.data.waivedCents || (request.resource.data.waivedCents > resource.data.waivedCents && graceWaiverLinked(encounterId)))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'lineItems','chargeCents','insuranceEstimatedCents','insuranceReceivedCents',
           'waivedCents','patientPaidCents','patientResponsibilityCents',
@@ -1066,10 +1150,10 @@ service cloud.firestore {
             && (
               (
                 isAdministrator()
-                && getAfter(/databases/$(database)/documents/billingAccounts/$(encounterId)/events/$(request.resource.data.adjustmentAuditId)).data.action in ['bulk-waiver','charge-override','line-override','charge','charge-correction','waiver']
+                && getAfter(/databases/$(database)/documents/billingAccounts/$(encounterId)/events/$(request.resource.data.adjustmentAuditId)).data.action in ['bulk-waiver','charge-override','line-override','charge','charge-correction','waiver','waiver-grace']
               )
               || (
-                getAfter(/databases/$(database)/documents/billingAccounts/$(encounterId)/events/$(request.resource.data.adjustmentAuditId)).data.action in ['charge','charge-correction','waiver']
+                getAfter(/databases/$(database)/documents/billingAccounts/$(encounterId)/events/$(request.resource.data.adjustmentAuditId)).data.action in ['charge','charge-correction','waiver','waiver-grace']
               )
             )
           )
@@ -1082,7 +1166,7 @@ service cloud.firestore {
           && request.resource.data.actorUid == request.auth.uid
           && request.resource.data.simulated == true
           && request.resource.data.createdAt == request.time
-          && request.resource.data.action in ['patient-payment','insurance-payment','patient-refund','insurance-refund','coverage','waiver','charge','charge-correction','insurer','due-date','claim','note','bulk-waiver','charge-override','line-override']
+          && request.resource.data.action in ['patient-payment','insurance-payment','patient-refund','insurance-refund','coverage','waiver','waiver-grace','charge','charge-correction','insurer','due-date','claim','note','bulk-waiver','charge-override','line-override']
           && request.resource.data.amountCents is int
           && request.resource.data.amountCents >= 0
           && request.resource.data.detail is string && request.resource.data.detail.size() <= 250
