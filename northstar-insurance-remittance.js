@@ -40,12 +40,19 @@ export function attachInsuranceRemittance({target,store,invoice,verificationId})
     '<label class="iv-full">Payment note (optional)<textarea name="note" maxlength="300" rows="2" placeholder="Remittance information only; do not enter patient or banking details"></textarea></label>'+
     '<label class="iv-confirm iv-full"><input type="checkbox" name="confirm" required><span>I understand this submits a <strong>simulated remittance for staff approval</strong>. It does not transfer money or immediately mark the invoice paid.</span></label>'+
     '<button class="iv-pay-button iv-full" type="submit">Submit payment for review</button>';
+  const amount=form.elements.namedItem("amount");
+  const insurer=form.elements.namedItem("insurer");insurer.value=String(invoice.insuranceProvider||"").slice(0,100);
+  const tools=textNode("div","iv-remittance-tools iv-full");
+  const full=textNode("button","iv-secondary","Use outstanding balance");full.type="button";full.onclick=()=>{amount.value=(balance/100).toFixed(2);preview();};
+  const estimate=textNode("p","iv-payment-note");estimate.setAttribute("aria-live","polite");
+  function preview(){const cents=centsFromInput(amount.value);estimate.textContent=cents!==null&&cents>=0&&cents<=balance?"Remaining insurer balance if approved: "+usd(balance-cents):"Enter an amount up to "+usd(balance)+".";}
+  tools.append(full,estimate);amount.closest("label").after(tools);amount.addEventListener("input",preview);preview();
   const feedback=textNode("p","iv-payment-feedback");
   feedback.setAttribute("role","status");feedback.setAttribute("aria-live","polite");
   card.append(maximum,form,feedback);
   target.append(card);
   form.addEventListener("submit",async ev=>{
-    ev.preventDefault();
+    ev.preventDefault();if(form.querySelector('button[type="submit"]').disabled)return;
     feedback.textContent="";
     const insurer=String(form.elements.namedItem("insurer").value||"").trim();
     const cents=centsFromInput(form.elements.namedItem("amount").value);

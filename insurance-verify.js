@@ -1,7 +1,7 @@
 // Public-only insurer lookup: no Firebase Authentication or access to private records.
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import {getFirestore,doc,getDocFromServer} from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import {attachInsuranceRemittance} from "./northstar-insurance-remittance.js";
+import {attachInsuranceRemittance} from "./northstar-insurance-remittance.js?v=2";
 
 const app=initializeApp({
   apiKey:"AIzaSyBPtNWvmmYl-6hFb7NlmNszapMwQH4Xm7I",
@@ -19,23 +19,41 @@ const currency=value=>new Intl.NumberFormat("en-US",{style:"currency",currency:"
 const titleCase=value=>String(value||"Not specified").replaceAll("-"," ").replace(/\b\w/g,match=>match.toUpperCase());
 const node=(tag,cls,value)=>{const item=document.createElement(tag);if(cls)item.className=cls;if(value!==undefined)item.textContent=value;return item;};
 
+let checking=false, generation=0;
+const clear=()=>{generation++;output.hidden=true;output.replaceChildren();status.textContent="";};
+document.querySelector("#ivClear").onclick=()=>{clear();form.reset();form.elements.namedItem("verificationCode").type="password";document.querySelector("#ivToggleCode").textContent="Show code";};
+document.querySelector("#ivToggleCode").onclick=e=>{const f=form.elements.namedItem("verificationCode");f.type=f.type==="password"?"text":"password";e.target.textContent=f.type==="password"?"Show code":"Hide code";};
+form.addEventListener("input",clear);
 function renderResult(invoice){
   const fragment=document.createDocumentFragment();
   const heading=node("div","iv-verified");
   heading.append(node("span","iv-check","✓"),node("div","","Verified against current Northstar billing record"));
   fragment.append(heading);
+  const title=node("div","iv-result-title");
+  const identity=node("div");identity.append(node("span","iv-kicker","Verified invoice"),node("h2","",invoice.invoiceNumber));
+  const print=node("button","iv-secondary","Print summary");print.type="button";print.onclick=()=>window.print();
+  title.append(identity,print);fragment.append(title);
+  const metrics=node("div","iv-financial");
+  for(const [label,value] of [["Total billed",invoice.chargeCents],["Expected insurer portion",invoice.insuranceEstimatedCents],["Outstanding insurer balance",invoice.insurerBalanceCents]]){
+    const cell=node("div");cell.append(node("span","",label),node("strong","",currency(value)));metrics.append(cell);
+  }
+  fragment.append(metrics);
+  const expected=Number(invoice.insuranceEstimatedCents),received=Number(invoice.insuranceReceivedCents);
+  if(Number.isFinite(expected)&&expected>0&&Number.isFinite(received)){
+    const paid=Math.min(100,Math.max(0,received/expected*100));const progress=node("div","iv-progress");
+    const bar=node("progress");bar.max=100;bar.value=paid;bar.setAttribute("aria-label","Insurer portion recorded as paid");
+    progress.append(node("p","",currency(received)+" recorded · "+paid.toFixed(1)+"% of expected insurer portion"),bar);fragment.append(progress);
+  }
   const grid=node("div","iv-summary");
   const summary=[
     ["Invoice",invoice.invoiceNumber],
     ["Invoice status",titleCase(invoice.status)],
     ["Claim status",titleCase(invoice.claimStatus)],
-    ["Total charges",currency(invoice.chargeCents)],
-    ["Expected insurance portion",currency(invoice.insuranceEstimatedCents)],
     ["Insurer payments recorded",currency(invoice.insuranceReceivedCents)],
-    ["Outstanding insurer portion",currency(invoice.insurerBalanceCents)],
     ["Patient balance",currency(invoice.patientBalanceCents)],
     ["Waived",currency(invoice.waivedCents)],
-    ["Listed insurance provider",invoice.insuranceProvider||"Not listed"]
+    ["Listed insurance provider",invoice.insuranceProvider||"Not listed"],
+    ["Verification expires",invoice.expiresAt?.toDate?.().toLocaleDateString()||"Not available"]
   ];
   for(const [label,value]of summary){
     const cell=node("div","iv-summary-item");
@@ -54,7 +72,7 @@ function renderResult(invoice){
     for(const value of [item.description||"Service",String(item.quantity||1),currency(item.unitPriceCents),currency(item.amountCents)])row.append(node("td","",value));
     tbody.append(row);
   }
-  table.append(tbody);fragment.append(table);
+  table.append(tbody);const wrap=node("div","iv-table-wrap");wrap.append(table);fragment.append(wrap);
   fragment.append(node("p","iv-asof","Source last updated: "+(invoice.invoiceUpdatedAt?.toDate?.().toLocaleString()||"Not available")+" · Published: "+(invoice.publishedAt?.toDate?.().toLocaleString()||"Not available")));
   fragment.append(node("p","iv-disclaimer","This simulation verification does not prove insurance coverage, establish medical necessity, or authorize payment. Patient identity and clinical records are not included."));
   output.replaceChildren(fragment);output.hidden=false;
@@ -62,18 +80,19 @@ function renderResult(invoice){
 }
 
 form.addEventListener("submit",async event=>{
-  event.preventDefault();output.hidden=true;output.replaceChildren();status.textContent="";
+  event.preventDefault();if(checking)return;clear();const current=++generation;
   const invoice=String(form.elements.namedItem("invoiceNumber").value||"").trim().toUpperCase();
   const code=String(form.elements.namedItem("verificationCode").value||"").trim().replace(/[\s-]/g,"").toUpperCase();
   if(!/^NMC-[A-Z0-9]{10}$/.test(invoice)||!/^[A-F0-9]{32}$/.test(code)){
     status.textContent="Enter a complete Northstar invoice number and 32-character verification code.";return;
   }
-  const button=form.querySelector('button[type="submit"]');button.disabled=true;button.textContent="Checking invoice…";
+  const button=form.querySelector('button[type="submit"]');checking=true;button.disabled=true;button.textContent="Checking invoice…";status.textContent="Contacting Northstar billing records…";
   try{
     const record=await getDocFromServer(doc(store,"insuranceInvoiceVerifications",invoice+"-"+code));
     if(!record.exists()||record.get("invoiceNumber")!==invoice)throw Error("Unavailable");
-    renderResult(record.data());status.textContent="";
+    if(current!==generation)return;
+    renderResult(record.data());status.textContent="";output.scrollIntoView({block:"start",behavior:"smooth"});
   }catch{
-    status.textContent="Invoice could not be verified. Check both values, or contact Northstar Billing for a current code. Revoked, expired, or revised invoices also require a new verification.";
-  }finally{button.disabled=false;button.textContent="Verify invoice";}
+    if(current===generation)status.textContent="Invoice could not be verified. Check both values, or contact Northstar Billing for a current code. Revoked, expired, or revised invoices also require a new verification.";
+  }finally{checking=false;button.disabled=false;button.textContent="Verify invoice";}
 });
