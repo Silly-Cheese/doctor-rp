@@ -45,6 +45,7 @@ export function billingFieldsMarkup(){
  '<div class="nmc-bill-two"><label>Billing arrangement<select name="billingMode" required><option value="">Choose how this encounter will be handled</option><option value="patient">Bill patient</option><option value="insurance">Expected insurance coverage</option><option value="split">Insurance + patient / waiver</option><option value="waived">Waive entire bill</option></select></label>'+
  '<label>Automatically calculated charges ($)<input name="billingCharge" inputmode="decimal" type="number" min="0" max="9999999.99" step="0.01" placeholder="0.00" readonly required></label></div>'+
  '<div class="nmc-bill-two"><label>Insurance provider (if applicable)<input name="billingInsurer" maxlength="100" placeholder="e.g. Northstar Mutual"></label>'+
+ '<label>Coverage percentage (%) — optional automatic estimate<input name="billingCoveragePercent" type="number" min="0" max="100" step="0.01" placeholder="Enter percentage or leave blank for manual estimate"></label>'+
  '<label>Expected insurance payment ($)<input name="billingInsurance" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>'+
  '<label>Waived amount ($)<input name="billingWaiver" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>'+
  '<label>Waiver authorization / reason<input name="billingWaiverReason" maxlength="500" placeholder="Required for any waiver"></label></div>'+
@@ -54,7 +55,10 @@ export function billingFieldsMarkup(){
 export function bindBillingPreview(form){
  if(form.dataset.billingBound==="1")return;form.dataset.billingBound="1";
  const update=()=>{
-  const f=new FormData(form),mode=String(f.get("billingMode")||"");
+  const mode=String(form.elements.namedItem("billingMode")?.value||"");
+  const percent=form.elements.namedItem("billingCoveragePercent"),estimate=form.elements.namedItem("billingInsurance");
+  if(percent){percent.closest("label").hidden=mode!=="split";const automatic=mode==="split"&&percent.value!=="";if(estimate)estimate.readOnly=automatic;if(automatic&&percent.validity.valid){const cents=Math.round(Number(form.elements.namedItem("billingCharge").value||0)*100);estimate.value=(Math.round(cents*Number(percent.value)/100)/100).toFixed(2);}}
+  const f=new FormData(form);
   const insurance=form.querySelector('[name="billingInsurance"]'),waiver=form.querySelector('[name="billingWaiver"]');
   const insurer=form.querySelector('[name="billingInsurer"]');
   const reason=form.querySelector('[name="billingWaiverReason"]');
@@ -137,6 +141,14 @@ export async function prepareEncounterBilling(form,encounter){
  if(!box)throw Error("Billing form was not initialized.");
  form.dataset.billingReady="no";box.textContent="Loading services and current prices…";
  const quote=await collectEncounterCharges(encounter.id);
+ const snap=await getDoc(doc(getFirestore(getApp()),"patients",encounter.patientId));
+ const p=snap.exists()?snap.data():null,i=p?.insurance;
+ const percent=form.elements.namedItem("billingCoveragePercent"),payer=form.elements.namedItem("billingInsurer"),mode=form.elements.namedItem("billingMode");
+ if(percent)percent.value="";
+ if(p&&p.profileLocked!==true&&p.recordConfidential!==true&&p.vitalStatus!=="deceased"&&p.currentStatus!=="deceased"&&i?.status==="insured"){
+  if(payer)payer.value=i.provider||"";
+  if(percent&&typeof i.coveragePercent==="number"&&i.coveragePercent>=0&&i.coveragePercent<=100&&p.insuranceReview?.status!=="inactive"){percent.value=String(i.coveragePercent);if(mode&&!mode.value)mode.value="split";}
+ }
  return renderDischargeChargeReview(form,quote);
 }
 export function renderDischargeChargeReview(form,quote){
@@ -327,7 +339,9 @@ export function buildBillingRecord(form,encounter,userId,extra={}){
  const lineItems=checkedLines(form);
  const charge=lineItems.reduce((n,item)=>n+item.amountCents,0);
  if(charge!==moneyValue(f.get("billingCharge"),true))throw Error("The calculated service total has changed; reload the quote.");
- const insurance=mode==="insurance"?charge:mode==="split"?moneyValue(f.get("billingInsurance")):0;
+ const rate=String(f.get("billingCoveragePercent")??"").trim();
+ if(mode==="split"&&rate!==""&&(!Number.isFinite(Number(rate))||Number(rate)<0||Number(rate)>100))throw Error("Coverage percentage must be between 0 and 100.");
+ const insurance=mode==="insurance"?charge:mode==="split"?(rate!==""?Math.round(charge*Number(rate)/100):moneyValue(f.get("billingInsurance"))):0;
  const waived=mode==="waived"?charge:mode==="split"?moneyValue(f.get("billingWaiver")):0;
  if(insurance+waived>charge)throw Error("Insurance coverage and waivers cannot exceed the charge.");
  const insurer=String(f.get("billingInsurer")||"").trim();
