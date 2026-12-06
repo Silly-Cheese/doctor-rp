@@ -6,7 +6,7 @@
  ['care','Clinical care','Encounters, orders and treatment',['waiting','encounters','orders','clinicalOrders','mar','medications','inbox','procedures','nsNav-nsEmergencyLaunch']],
  ['diagnostics','Diagnostics','Results and diagnostic departments',['results','lab','imaging','blood']],
  ['flow','Hospital flow','Admissions, discharge and transport',['admissions','ems','discharge','hospitalFlow','transport4']],
- ['finance','Finance','Billing, pricing and revenue',['billing','catalog','revenue360']],
+ ['finance','Finance','Billing, insurance, pricing and revenue',['billing','insurance','catalog','revenue360']],
  ['operations','Operations','Departments, equipment and shift work',['surgery4','infection4','sterile4','supplies','equipment360','debrief','nsNav-nsOpsLaunch','nsNav-nsWorkdeskOpen']],
  ['admin','Administration','Staff, safety and preferences',['staff','staff360','academy360','quality360','nsNav-siuLaunch','nsNav-nsPrefsLaunch']],
  ['other','Other tools','Additional available tools',[]]

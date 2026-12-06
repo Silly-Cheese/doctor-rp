@@ -1,0 +1,43 @@
+/* Northstar 5.2 — restrained hospital workspace visual system */
+#mainView .sidebar{background:linear-gradient(175deg,#102e43,#173e53);border-right:1px solid #315266}
+#mainView .sidebar-brand{padding:22px 18px}
+#mainView .nmc-workspace-link{display:flex;align-items:center;gap:11px;font-size:.84rem;border-radius:7px;padding:12px 13px}
+#mainView .nmc-workspace-link::before{content:"";width:7px;height:7px;border:1px solid #93afbe;border-radius:2px;flex:none}
+#mainView .nmc-workspace-link[aria-current]::before{background:#8dd3ea;border-color:#8dd3ea}
+#mainView .nmc-workspace-link[aria-current]{background:#244f66;box-shadow:inset 3px 0 #8dd3ea}
+#mainView .topbar{background:#fff;border-bottom:1px solid #dce5eb}
+#mainView .content{padding:clamp(14px,2.2vw,30px)!important;min-width:0}
+#mainView #nmcWorkspaceTabs{border:0;border-bottom:1px solid #d7e3ea;border-radius:0;background:transparent;padding:0 0 12px}
+#mainView .nmc-workspace-heading{margin-bottom:9px}
+#mainView .nmc-workspace-tools{gap:5px}
+#mainView .nmc-workspace-tools button{background:transparent;border-color:transparent;border-radius:6px;padding:9px 11px}
+#mainView .nmc-workspace-tools button:hover{background:#e5edf3}
+#mainView .nmc-workspace-tools button[aria-current]{background:#e0edf5;color:#164760;border-color:#c5dce9}
+.nmc-payer-hero{display:flex;align-items:center;justify-content:space-between;gap:20px;background:#fff;border:1px solid #d7e4ec;border-top:4px solid #176f91;border-radius:10px;padding:24px;margin-bottom:18px}
+.nmc-payer-hero span{font-size:.68rem;letter-spacing:.12em;font-weight:700;color:#36718c}
+.nmc-payer-hero h2{font-size:1.65rem;letter-spacing:-.035em;color:#153b50;margin:7px 0}
+.nmc-payer-hero p,.nmc-payer-panel p{color:#5d7484;font-size:.85rem;margin:0}
+.nmc-payer-hero a{color:#1b5d7a;text-decoration:none;border:1px solid #bed5e2;border-radius:7px;padding:11px 14px;font-size:.78rem;font-weight:700;white-space:nowrap}
+.nmc-payer-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 20px}
+.nmc-payer-metrics button{display:grid;text-align:left;gap:8px;background:#fff;border:1px solid #d7e4ec;border-radius:9px;padding:15px;color:#173e53;cursor:pointer}
+.nmc-payer-metrics button[aria-pressed=true]{background:#eaf4fa;border-color:#84b5cf}
+.nmc-payer-metrics span{font-size:.76rem;color:#5d7484;font-weight:600}
+.nmc-payer-metrics strong{font-size:1.65rem;font-variant-numeric:tabular-nums}
+.nmc-payer-panel{background:#fff;border:1px solid #d7e4ec;border-radius:10px;padding:20px;min-width:0}
+.nmc-payer-panel header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+.nmc-payer-panel h3{color:#173e53;margin:0 0 5px;font-size:1.15rem}
+.nmc-payer-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,220px);gap:10px}
+.nmc-payer-toolbar input,.nmc-payer-toolbar select{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #bcd0dd;border-radius:7px;font:inherit}
+.nmc-payer-count{font-size:.78rem;color:#5d7484;margin:13px 0}
+.nmc-payer-table{overflow-x:auto}
+.nmc-payer-table table{width:100%;border-collapse:collapse;min-width:680px;text-align:left;font-size:.83rem}
+.nmc-payer-table th{font-size:.7rem;color:#60798a;background:#f3f7fa;padding:12px 10px;white-space:nowrap}
+.nmc-payer-table td{padding:13px 10px;border-bottom:1px solid #e3ebf0;overflow-wrap:anywhere}
+.nmc-payer-table small{display:block;font-size:.72rem;color:#657d8c;margin-top:4px}
+.nmc-payer-state{display:inline-block;border-radius:5px;background:#eef2f5;color:#476476;padding:5px 7px;font-size:.72rem;font-weight:700}
+.nmc-payer-state[data-state=active]{background:#e4f3ee;color:#176248}
+.nmc-payer-state[data-state=inactive]{background:#fae9e7;color:#973e36}
+.nmc-payer-state[data-state=review]{background:#fff2db;color:#865c18}
+.nmc-payer-actions{display:flex;gap:6px;flex-wrap:wrap}
+.nmc-payer-actions button{border:1px solid #c4d7e2;background:white;color:#19516e;padding:7px 9px;border-radius:6px;font-size:.74rem;font-weight:600;cursor:pointer}
+@media(max-width:650px){.nmc-payer-hero,.nmc-payer-panel header{align-items:flex-start;flex-direction:column}.nmc-payer-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.nmc-payer-toolbar{grid-template-columns:1fr}.nmc-payer-panel{padding:13px}}

@@ -1,3 +1,4 @@
+import {renderInsuranceDesk,resetInsuranceDesk} from "./northstar-insurance-desk.js";
 import {insuranceFields,readInsurance,mountPatientInsurance} from "./northstar-patient-insurance.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import {
@@ -476,6 +477,7 @@ async function routeAuthenticatedUser(user) {
 }
 
 function renderStaffIdentity(profile) {
+  const insuranceNav=document.querySelector('[data-section="insurance"]');if(insuranceNav)insuranceNav.hidden=!canAccessInsuranceDesk();
   els.userName.textContent = profile.displayName || `${profile.firstName || ""} ${profile.lastName || ""}`.trim() || "Staff Member";
   els.userRole.textContent = formatRole(profile.role);
   els.userInitials.textContent = initials(profile.firstName, profile.lastName);
@@ -495,17 +497,20 @@ function sectionTitle(section) {
     encounters: "Active Encounters",
     orders: "Orders",
     results: "Results",
+    insurance: "Insurance Desk",
     staff: "Staff Access"
   }[section] || "Clinical Overview";
 }
 
 function openSection(section) {
+  if (section === "insurance" && !canAccessInsuranceDesk()) return;
   if (section === "staff" && currentStaff?.role !== "administrator") return;
   document.querySelectorAll(".content-section").forEach((node) => node.classList.add("hidden"));
   document.querySelector(`#${section}Section`)?.classList.remove("hidden");
   document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.section === section));
   els.pageTitle.textContent = sectionTitle(section);
   els.sidebar.classList.remove("open");
+  if (section === "insurance") drawInsuranceDesk();
   if (section === "staff") loadPendingStaff();
   if (section === "patients") renderPatientSearch();
   if (section === "waiting") renderWaitingRoom();
@@ -595,9 +600,11 @@ function stopClinicalListeners() {
   unsubscribeEncounters = null;
   patients = [];
   encounters = [];
+  resetInsuranceDesk();document.querySelector("#insuranceSection")?.replaceChildren();
 }
 
 function renderClinicalState() {
+  if(!document.querySelector("#insuranceSection")?.classList.contains("hidden"))drawInsuranceDesk();
   renderDashboard();
   renderPatientSearch();
   renderWaitingRoom();
@@ -837,6 +844,34 @@ async function registerPatient(event) {
 }
 
 
+function canAccessInsuranceDesk(){
+  return currentStaff?.status==="active"&&(currentStaff.role==="administrator"||currentStaff.role==="registration"||currentStaff.role==="physician"||currentStaff.permissions?.billingAccess===true);
+}
+function canReviewInsurance(){
+  return canAccessInsuranceDesk()&&["administrator","physician","registration","nurse"].includes(currentStaff.role)&&(currentStaff.role==="administrator"||currentStaff.permissions?.editPatients!==false);
+}
+function drawInsuranceDesk(){
+  const host=document.querySelector("#insuranceSection");if(!host)return;
+  if(!canAccessInsuranceDesk()){host.replaceChildren();return;}
+  renderInsuranceDesk({host,patients,canEdit:canReviewInsurance(),onChart:id=>{
+    const p=patients.find(x=>x.id===id);
+    if(!canAccessInsuranceDesk()||!p||p.profileLocked===true||p.recordConfidential===true||p.vitalStatus==="deceased"||p.currentStatus==="deceased")return;
+    openPatientChart(id);
+  },onReview:async(p,review)=>{
+    if(!canReviewInsurance()||!review.reference||review.reference.length>160||review.note.length>500||!["active","inactive","review"].includes(review.status))throw Error("Enter a valid review and source.");
+    const uid=auth.currentUser?.uid;if(!uid)throw Error("Sign in again.");
+    await runTransaction(db,async tx=>{
+      const ref=doc(db,"patients",p.id),staffRef=doc(db,"users",uid);
+      const [snap,staffSnap]=await Promise.all([tx.get(ref),tx.get(staffRef)]);
+      const live=snap.data(),staff=staffSnap.data();
+      if(!staff||staff.status!=="active"||!["administrator","physician","registration","nurse"].includes(staff.role)||(staff.role!=="administrator"&&staff.permissions?.editPatients===false))throw Error("Review access unavailable.");
+      if(!live||live.profileLocked===true||live.recordConfidential===true||live.vitalStatus==="deceased"||live.currentStatus==="deceased"||live.insurance?.status!=="insured"||["status","provider","memberId","plan","policy"].some(k=>(live.insurance?.[k]||"")!==(p.insurance?.[k]||"")))throw Error("Coverage changed; reopen the review.");
+      tx.update(ref,{insuranceReview:{...review,reviewedAt:serverTimestamp(),reviewedBy:uid,reviewerName:staff.displayName||"Staff"},updatedAt:serverTimestamp(),updatedBy:uid});
+      tx.set(doc(collection(db,"auditEvents")),{type:"patient-insurance-reviewed",patientId:p.id,actorUid:uid,at:serverTimestamp(),outcome:review.status});
+    });
+    showToast("Coverage review saved.");setTimeout(drawInsuranceDesk,0);
+  }});
+}
 function renderPatientContactEditor(patient) {
   const host=document.getElementById("nmcPatientContacts");
   if(!host)return;
@@ -956,9 +991,10 @@ function renderPatientChart(patientId) {
   renderPatientRecordQuality({db,patient,patients,encounters,canFlag:canRegisterPatients(),canResolve:currentStaff?.role === "administrator",onNotice:showToast});
   mountPatientInsurance({host:document.getElementById("nmcPatientInsurance"),patient,canEdit:canRegisterPatients()&&(currentStaff?.role==="administrator"||currentStaff?.permissions?.editPatients!==false),onSave:async insurance=>{
     const batch=writeBatch(db);
-    batch.update(doc(db,"patients",patient.id),{insurance,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
+    batch.update(doc(db,"patients",patient.id),{insurance,insuranceReview:null,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
     batch.set(doc(collection(db,"auditEvents")),{type:"patient-insurance-updated",patientId:patient.id,actorUid:auth.currentUser.uid,at:serverTimestamp()});
     await batch.commit();showToast("Insurance information saved.");
+    const local=patients.find(x=>x.id===patient.id);if(local){local.insurance=insurance;local.insuranceReview=null;}
     renderPatientChart(patient.id);
   }});
   renderPatientContactEditor(patient);
@@ -1283,7 +1319,7 @@ async function openDischarge(encounterId) {
   els.dischargePatientName.textContent = `Discharge ${encounter.patientName || "Patient"}`;
   els.dischargeDialog.showModal();
   const button=els.dischargeForm.querySelector('[type="submit"]');button.disabled=true;
-  try { await prepareEncounterBilling(els.dischargeForm,encounter);button.disabled=false; }
+  try { await prepareEncounterBilling(els.dischargeForm,encounter); const p=patients.find(x=>x.id===encounter.patientId);const payer=els.dischargeForm.querySelector('[name="billingInsurer"]');if(payer&&!payer.value&&p?.insurance?.status==="insured"&&p.profileLocked!==true&&p.recordConfidential!==true)payer.value=p.insurance.provider||"";button.disabled=false; }
   catch (err) { showToast("Could not load service charges: "+err.message); }
 
 }
