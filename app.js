@@ -1,3 +1,4 @@
+import {insuranceFields,readInsurance,mountPatientInsurance} from "./northstar-patient-insurance.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import {
   getAuth,
@@ -602,7 +603,7 @@ function renderClinicalState() {
   renderWaitingRoom();
   renderActiveEncounters();
   // Keep unfinished chart documents and file selections intact during realtime updates.
-  const editingDocument=els.patientChartBody?.querySelector(".nmc-record-editor:not(.hidden), #nmcContactEdit[open]");
+  const editingDocument=els.patientChartBody?.querySelector(".nmc-record-editor:not(.hidden), #nmcContactEdit[open], #nmcInsuranceEdit[open]");
   if(selectedPatientId && els.patientChartDialog.open && !editingDocument)renderPatientChart(selectedPatientId);
 }
 
@@ -782,6 +783,7 @@ async function registerPatient(event) {
   }
 
   try {
+    const insurance=readInsurance(els.patientRegistrationForm);
     const patientRef = doc(collection(db, "patients"));
     const auditRef = doc(collection(db, "auditEvents"));
     const mrn = generateMrn();
@@ -803,6 +805,7 @@ async function registerPatient(event) {
       allergies: document.querySelector("#patientAllergies").value.trim() || "NKDA",
       medications: document.querySelector("#patientMedications").value.trim() || "None",
       medicalHistory: document.querySelector("#patientHistory").value.trim() || "None documented",
+      insurance,
       currentStatus: "not-checked-in",
       vitalStatus: "active",
       activeEncounterId: null,
@@ -944,12 +947,20 @@ function renderPatientChart(patientId) {
       <div class="chart-section-title"><p class="eyebrow">Encounter History</p><h4>Previous Visits</h4></div>
       ${history.length ? `<div class="history-list">${history.map(historyRow).join("")}</div>` : '<div class="chart-empty"><p>No previous encounters recorded.</p></div>'}
     </section>
+    <section class="chart-section history-section" id="nmcPatientInsurance"></section>
     <section class="chart-section history-section" id="nmcPatientContacts"></section>
     <section class="chart-section history-section" id="nmcPatientQuality"></section>
     <section class="chart-section history-section" id="nmcRecordWorkspace"></section>
     <section class="chart-section history-section" id="nmcAttachmentVault"></section>`;
   renderRecordWorkspace({db,patientId,encounters,canEdit:canRegisterPatients() && (currentStaff?.role === "administrator" || currentStaff?.permissions?.editPatients !== false),onNotice:showToast});
   renderPatientRecordQuality({db,patient,patients,encounters,canFlag:canRegisterPatients(),canResolve:currentStaff?.role === "administrator",onNotice:showToast});
+  mountPatientInsurance({host:document.getElementById("nmcPatientInsurance"),patient,canEdit:canRegisterPatients()&&(currentStaff?.role==="administrator"||currentStaff?.permissions?.editPatients!==false),onSave:async insurance=>{
+    const batch=writeBatch(db);
+    batch.update(doc(db,"patients",patient.id),{insurance,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
+    batch.set(doc(collection(db,"auditEvents")),{type:"patient-insurance-updated",patientId:patient.id,actorUid:auth.currentUser.uid,at:serverTimestamp()});
+    await batch.commit();showToast("Insurance information saved.");
+    renderPatientChart(patient.id);
+  }});
   renderPatientContactEditor(patient);
   renderAttachmentVault({db,patient,encounters,canEdit:canRegisterPatients() && (currentStaff?.role === "administrator" || currentStaff?.permissions?.editPatients !== false),onNotice:showToast});
 }
@@ -1358,6 +1369,9 @@ els.menuButton.addEventListener("click", () => els.sidebar.classList.toggle("ope
 els.quickPatientSearch.addEventListener("click", () => openSection("patients"));
 els.patientSearchInput.addEventListener("input", renderPatientSearch);
 ["patientStatusFilter","patientSortBy"].forEach(id => document.querySelector(`#${id}`)?.addEventListener("change", renderPatientSearch));
+const insuranceRegistration=document.createElement("details");
+insuranceRegistration.innerHTML="<summary>Insurance information (optional)</summary>"+insuranceFields();
+els.patientRegistrationForm.querySelector(".modal-body").append(insuranceRegistration);
 els.patientRegistrationForm.addEventListener("submit", registerPatient);
 els.checkInForm.addEventListener("submit", checkInPatient);
 els.triageForm.addEventListener("submit", saveTriage);
