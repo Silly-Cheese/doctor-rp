@@ -1,3 +1,4 @@
+import {mountWaiverGrace,graceBalance} from "./northstar-waiver-grace.js";
 import {overrideInvoiceCharges} from "./northstar-billing-workflows.js";
 import {openInsuranceVerificationManagement} from "./northstar-insurance-verification.js";
 import {mountInsuranceRemittanceReview} from "./northstar-insurance-remittance-review.js";
@@ -245,7 +246,8 @@ export function renderDischargeChargeReview(form,quote){
   if(pending.length){
    const issue=document.createElement("section");issue.className="nmc-discharge-unpriced";
    const heading=document.createElement("strong");heading.textContent=pending.length+" clinical service"+(pending.length===1?" needs":"s need")+" a billing decision";
-   const hint=document.createElement("p");hint.textContent="A documented clinical service has no matching active price. Set a one-time charge, exclude it with a reason, or configure its price in Service Prices. Do not add it twice.";
+   const fundInfo=document.createElement("p");fundInfo.className="wg-invoice-balance";form.prepend(fundInfo);graceBalance(db).then(balance=>{fundInfo.textContent="Waiver Grace available: "+money(balance)+" · Maximum on this invoice: "+money(Math.min(balance,a.patientBalanceCents));}).catch(()=>{fundInfo.textContent="Waiver Grace balance unavailable.";});
+  const hint=document.createElement("p");hint.textContent="A documented clinical service has no matching active price. Set a one-time charge, exclude it with a reason, or configure its price in Service Prices. Do not add it twice.";
    issue.append(heading,hint);
    for(const item of pending){
     const line=document.createElement("div");line.className="nmc-discharge-unpriced-row";
@@ -375,11 +377,12 @@ export function renderBillingPage({target,records,encounters,patients=[],profile
  target.innerHTML='<section class="nmc-billing-page"><header><div><p class="eyebrow">Financial Operations · Simulation</p><h2>Billing & Revenue</h2><p>Patient accounts, invoices, insurance estimates and transparent administrative adjustments.</p></div><span class="nmc-bill-label">No real payments or insurer claims</span></header>'+
  '<div class="nmc-bill-metrics nmc-bill-expanded-metrics"><article><span>Invoices</span><strong>'+metrics.invoices+'</strong></article><article><span>Total charges</span><strong>'+money(metrics.totalCharges)+'</strong></article><article><span>Total collected</span><strong id="nmcBillingCollected">Loading…</strong></article><article><span>Clinical collected</span><strong id="nmcBillingClinicalCollected">'+money(metrics.collected)+'</strong></article><article><span>Donation revenue</span><strong id="nmcBillingDonationsCollected">Loading…</strong></article><article><span>Patient balances</span><strong>'+money(metrics.patientBalance)+'</strong></article><article><span>Insurer balances</span><strong>'+money(metrics.insuranceBalance)+'</strong></article><article><span>Waived</span><strong>'+money(metrics.waived)+'</strong></article><article><span>Overdue invoices</span><strong>'+metrics.overdue+'</strong></article><article><span>Unbilled discharges</span><strong>'+metrics.unbilled+'</strong></article></div>'+
  '<section class="nmc-bill-attention"><header><div><p class="eyebrow">Billing work queue</p><h3>Needs attention</h3></div><span>Review balances, pending payer claims and older encounters.</span></header><div class="nmc-bill-queue-actions"><button type="button" data-billing-queue="overdue"><strong>'+metrics.overdue+'</strong><span>Past-due accounts</span></button><button type="button" data-billing-queue="claim-review"><strong>'+metrics.claimsToReview+'</strong><span>Insurance follow-up</span></button><button type="button" data-billing-queue="unbilled"><strong>'+metrics.unbilled+'</strong><span>Unbilled discharges</span></button></div></section>'+
- '<section id="nmcDonationWorkspace" class="nmc-gifts-workspace"></section><section class="nmc-billing-workspace"></section></section>';
+ '<section id="nmcWaiverGrace" class="wg-panel"></section><section id="nmcDonationWorkspace" class="nmc-gifts-workspace"></section><section class="nmc-billing-workspace"></section></section>';
  const reload=async()=>{
   const snap=await getDocs(collection(getFirestore(getApp()),"billingAccounts"));
   renderBillingPage({target,records:snap.docs.map(x=>({id:x.id,...x.data()})),encounters:current.encounters,patients:current.patients,profile:current.profile});
  };
+ mountWaiverGrace(target.querySelector('#nmcWaiverGrace'),profile);
  mountNorthstarDonations({target,records,encounters,patients,profile});
  mountBillingDashboard({target,records,encounters,patients,profile,
   onOpenInvoice:async id=>{try{await openInvoice(id)}catch(e){showBillingError(target,e.message||"Cannot open invoice.");}},
@@ -400,13 +403,14 @@ async function openInvoice(id){
  const livePatient=await getDoc(doc(db,"patients",a.patientId));if(livePatient.exists())a.patientName=livePatient.get("displayName")||a.patientName;
  const events=await getDocs(query(collection(db,"billingAccounts",id,"events"),orderBy("createdAt","desc")));
  const writable=manage(current.profile);
+ const setup=await getDoc(doc(db,'system','setup'));const graceOwner=auth.currentUser?.uid===setup.data()?.initializedBy;
  const d=document.createElement("dialog");d.className="nmc-billing-dialog";
  d.innerHTML='<div class="nmc-billing-dialog-inner"><header><div><p class="eyebrow">Invoice · '+esc(a.invoiceNumber)+'</p><h2>'+esc(a.patientName)+'</h2><small>'+esc(statusLabel(a.status||"open"))+' · '+esc(a.claimStatus||"")+'</small></div><button type="button" class="nmc-bill-close">×</button></header>'+
  '<div class="nmc-bill-invoice-totals"><div>Charges<strong>'+money(a.chargeCents)+'</strong></div><div>Insurance estimate<strong>'+money(a.insuranceEstimatedCents)+'</strong></div><div>Waived<strong>'+money(a.waivedCents)+'</strong></div><div>Patient portion<strong>'+money(a.patientResponsibilityCents)+'</strong></div><div>Paid by patient<strong>'+money(a.patientPaidCents)+'</strong></div><div>Patient balance<strong>'+money(a.patientBalanceCents)+'</strong></div><div>Expected insurer balance<strong>'+money(a.insurerBalanceCents)+'</strong></div></div>'+
  '<h3>Itemized charges</h3><div class="nmc-bill-lines">'+(a.lineItems||[]).map(x=>'<div><span>'+esc(x.description)+' (×'+Number(x.quantity||1)+')<small>'+esc(x.clinicalGroup||x.sourceType||"Service")+' · Rate version '+Number(x.rateVersion||1)+'</small></span><strong>'+money(x.amountCents)+'</strong></div>').join("")+'</div>'+
  '<p>Insurer: '+esc(a.insuranceProvider||"None")+' · Payment due: '+esc(a.paymentDueDate||"Not set")+' · Waiver reason: '+esc(a.waiverReason||"None")+'</p><p>'+esc(a.notes||"")+'</p>'+
  '<div class="nmc-bill-dialog-actions"><button type="button" class="nmc-bill-print">Print patient statement</button><button type="button" class="nmc-bill-print-internal">Print internal ledger</button><button type="button" class="nmc-bill-sterling-claim">Request payout via Sterling Mutual</button>'+(writable?'<button type="button" class="nmc-bill-verify-open">Insurance verification access</button>':'')+(current.profile?.role==="administrator"?'<button type="button" class="nmc-bill-override-open">Override invoice charges</button>':'')+'</div>'+
- (writable?'<form id="nmcBillingAction"><h3>Post ledger activity</h3><label>Action<select name="action" required><option value="patient-payment">Record simulated patient payment</option><option value="insurance-payment">Record simulated insurer payment</option><option value="patient-refund">Record simulated patient refund</option><option value="insurance-refund">Record simulated insurer refund</option><option value="coverage">Update estimated insurance coverage</option><option value="waiver">Apply/change waiver</option><option value="charge">Add itemized charge</option><option value="charge-correction">Correct / reduce an erroneous charge</option><option value="insurer">Correct insurer name</option><option value="due-date">Set payment due date (YYYY-MM-DD)</option><option value="claim">Update insurance claim status</option><option value="note">Add an internal note</option></select></label><label>Amount ($)<input type="number" name="amount" min="0" step="0.01" placeholder="0.00"></label><label>Detail / reference<input name="detail" maxlength="250" placeholder="Charge description, payment reference, or note"></label><label>Claim decision<select name="claimOutcome"><option value="not-submitted">Not submitted</option><option value="submitted">Submitted</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="denied">Denied</option><option value="paid">Paid</option></select></label><label>Reason / authorization<textarea name="reason" required minlength="5" maxlength="750" rows="2"></textarea></label><button type="submit">Save simulated activity</button><p class="nmc-bill-action-status" role="status"></p></form>':'')+
+ (writable?'<form id="nmcBillingAction"><h3>Post ledger activity</h3><label>Action<select name="action" required><option value="patient-payment">Record simulated patient payment</option><option value="insurance-payment">Record simulated insurer payment</option><option value="patient-refund">Record simulated patient refund</option><option value="insurance-refund">Record simulated insurer refund</option><option value="coverage">Update estimated insurance coverage</option><option value="waiver-grace">Apply Waiver Grace (additional amount)</option>'+(graceOwner?'<option value="waiver">Apply/change administrative waiver</option>':'')+'<option value="charge">Add itemized charge</option><option value="charge-correction">Correct / reduce an erroneous charge</option><option value="insurer">Correct insurer name</option><option value="due-date">Set payment due date (YYYY-MM-DD)</option><option value="claim">Update insurance claim status</option><option value="note">Add an internal note</option></select></label><label>Amount ($)<input type="number" name="amount" min="0" step="0.01" placeholder="0.00"></label><label>Detail / reference<input name="detail" maxlength="250" placeholder="Charge description, payment reference, or note"></label><label>Claim decision<select name="claimOutcome"><option value="not-submitted">Not submitted</option><option value="submitted">Submitted</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="denied">Denied</option><option value="paid">Paid</option></select></label><label>Reason / authorization<textarea name="reason" required minlength="5" maxlength="750" rows="2"></textarea></label><button type="submit">Save simulated activity</button><p class="nmc-bill-action-status" role="status"></p></form>':'')+
  '<h3>Audit trail</h3><div class="nmc-bill-history">'+(events.empty?'<p>No adjustment activity yet.</p>':events.docs.map(x=>{const e=x.data();return '<div><strong>'+esc(statusLabel(e.action||"record"))+' · '+money(e.amountCents||0)+'</strong><small>'+esc(e.detail||"")+' · '+esc(e.reason||"")+' · '+esc(e.actorUid||"")+'</small></div>'}).join(""))+'</div><p class="nmc-bill-notice">Simulation invoice only. No actual payment is accepted or insurer claim transmitted.</p></div>';
  document.body.append(d);d.showModal();
  if(writable){
@@ -474,7 +478,7 @@ async function openInvoice(id){
   const amount=form.querySelector('[name="amount"]'),detail=form.querySelector('[name="detail"]');
   const hint=document.createElement("p");hint.className="nmc-bill-action-hint";action.closest("label").after(hint);
   const change=()=>{
-   const type=action.value,amountNeeded=["patient-payment","insurance-payment","patient-refund","insurance-refund","coverage","waiver","charge","charge-correction"].includes(type);
+   const type=action.value,amountNeeded=["patient-payment","insurance-payment","patient-refund","insurance-refund","coverage","waiver","waiver-grace","charge","charge-correction"].includes(type);
    claim.hidden=type!=="claim";amount.closest("label").hidden=!amountNeeded;amount.required=amountNeeded;
    detail.closest("label").hidden=type==="claim";detail.required=["charge","charge-correction","insurer","due-date","note"].includes(type);
    detail.type=type==="due-date"?"date":"text";
@@ -485,7 +489,8 @@ async function openInvoice(id){
     "patient-refund":"Refunds cannot exceed previously recorded simulated patient payments.",
     "insurance-refund":"Refunds cannot exceed previously recorded simulated insurer receipts.",
     "coverage":"Change the expected insurer share; this is not verified coverage.",
-    "waiver":"Record an adjustment and the required waiver authorization.",
+    "waiver":"Owner-only waiver increase outside the fund.",
+    "waiver-grace":"Apply an additional waiver to the unpaid patient balance, up to the remaining Waiver Grace funds.",
     "charge":"Add an additional itemized service charge.",
     "charge-correction":"Reduce an erroneous charge; the original entry remains visible in history.",
     "insurer":"Correct the name of the expected insurer.",
@@ -500,7 +505,7 @@ async function openInvoice(id){
   ev.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;
   try{
    const f=new FormData(form);await postBillingActivity({accountId:id,action:String(f.get("action")),amount:String(f.get("amount")||""),detail:String(f.get("action")==="claim"?f.get("claimOutcome"):f.get("detail")||"").trim(),reason:String(f.get("reason")||"").trim(),actorUid:auth.currentUser?.uid});
-   d.close();await openInvoice(id);
+   d.close();if(current.target)mountWaiverGrace(current.target.querySelector("#nmcWaiverGrace"),current.profile);await openInvoice(id);
   }catch(err){form.querySelector(".nmc-bill-action-status").textContent=err.message;}finally{button.disabled=false;}
  };
 }
@@ -511,7 +516,15 @@ export async function postBillingActivity({accountId,action,amount,detail,reason
  await runTransaction(db,async tx=>{
   const snap=await tx.get(accountRef);if(!snap.exists())throw Error("Invoice not found.");
   const a={...snap.data()};let changedAmount=cents;
-  if(action==="patient-payment"){if(cents<=0||cents>a.patientBalanceCents)throw Error("Payment must be positive and no greater than the patient balance.");a.patientPaidCents+=cents;}
+  if(action==="waiver-grace"){
+   const fundRef=doc(db,"waiverGrace","fund"),fund=await tx.get(fundRef),balance=fund.data()?.balanceCents||0;
+   if(cents<=0||cents>balance||cents>a.patientBalanceCents)throw Error("Waiver exceeds available Grace funds ("+money(balance)+") or unpaid patient balance.");
+   if(reason.length>500)throw Error("Waiver reason must be at most 500 characters.");
+   a.waivedCents+=cents;a.waiverReason=reason;
+   tx.update(fundRef,{balanceCents:balance-cents,lastEventId:eventRef.id,updatedAt:serverTimestamp(),updatedBy:actorUid});
+   tx.set(doc(db,"waiverGraceEvents",eventRef.id),{kind:"waiver",amountCents:cents,reason,donationId:"",invoiceId:accountId,actorUid,createdAt:serverTimestamp()});
+  }
+  else if(action==="patient-payment"){if(cents<=0||cents>a.patientBalanceCents)throw Error("Payment must be positive and no greater than the patient balance.");a.patientPaidCents+=cents;}
   else if(action==="insurance-payment"){if(cents<=0||cents>a.insurerBalanceCents)throw Error("Insurer payment cannot exceed its expected balance.");a.insuranceReceivedCents+=cents;a.claimStatus=a.insuranceReceivedCents===a.insuranceEstimatedCents?"paid":"partially-paid";}
   else if(action==="patient-refund"){if(cents<=0||cents>a.patientPaidCents)throw Error("Refund cannot exceed simulated patient payments.");a.patientPaidCents-=cents;}
   else if(action==="insurance-refund"){if(cents<=0||cents>a.insuranceReceivedCents)throw Error("Refund cannot exceed simulated insurer receipts.");a.insuranceReceivedCents-=cents;a.claimStatus="partially-paid";}
@@ -526,7 +539,7 @@ export async function postBillingActivity({accountId,action,amount,detail,reason
   else throw Error("Unknown billing activity.");
   if(a.insuranceEstimatedCents+a.waivedCents+a.patientPaidCents>a.chargeCents)throw Error("Billing allocation exceeds charges.");
   recalc(a);a.updatedAt=serverTimestamp();a.updatedBy=actorUid;
-  if(["charge","charge-correction","waiver"].includes(action))a.adjustmentAuditId=eventRef.id;
+  if(["charge","charge-correction","waiver","waiver-grace"].includes(action))a.adjustmentAuditId=eventRef.id;
   tx.update(accountRef,a);
   tx.set(eventRef,{action,amountCents:changedAmount,detail,reason,actorUid,createdAt:serverTimestamp(),simulated:true});
  });
