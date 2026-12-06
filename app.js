@@ -848,7 +848,7 @@ function canAccessInsuranceDesk(){
   return currentStaff?.status==="active"&&(currentStaff.role==="administrator"||currentStaff.role==="registration"||currentStaff.role==="physician"||currentStaff.permissions?.billingAccess===true);
 }
 function canReviewInsurance(){
-  return canAccessInsuranceDesk()&&canRegisterPatients()&&(currentStaff.role==="administrator"||currentStaff.permissions?.editPatients!==false);
+  return canAccessInsuranceDesk()&&["administrator","physician","registration","nurse"].includes(currentStaff.role)&&(currentStaff.role==="administrator"||currentStaff.permissions?.editPatients!==false);
 }
 function drawInsuranceDesk(){
   const host=document.querySelector("#insuranceSection");if(!host)return;
@@ -864,8 +864,8 @@ function drawInsuranceDesk(){
       const ref=doc(db,"patients",p.id),staffRef=doc(db,"users",uid);
       const [snap,staffSnap]=await Promise.all([tx.get(ref),tx.get(staffRef)]);
       const live=snap.data(),staff=staffSnap.data();
-      if(!staff||staff.status!=="active"||!["administrator","physician","registration"].includes(staff.role)||(staff.role!=="administrator"&&staff.permissions?.editPatients===false))throw Error("Review access unavailable.");
-      if(!live||live.profileLocked===true||live.recordConfidential===true||live.vitalStatus==="deceased"||live.currentStatus==="deceased"||live.insurance?.status!=="insured"||JSON.stringify(live.insurance)!==JSON.stringify(p.insurance))throw Error("Coverage changed; reopen the review.");
+      if(!staff||staff.status!=="active"||!["administrator","physician","registration","nurse"].includes(staff.role)||(staff.role!=="administrator"&&staff.permissions?.editPatients===false))throw Error("Review access unavailable.");
+      if(!live||live.profileLocked===true||live.recordConfidential===true||live.vitalStatus==="deceased"||live.currentStatus==="deceased"||live.insurance?.status!=="insured"||["status","provider","memberId","plan","policy"].some(k=>(live.insurance?.[k]||"")!==(p.insurance?.[k]||"")))throw Error("Coverage changed; reopen the review.");
       tx.update(ref,{insuranceReview:{...review,reviewedAt:serverTimestamp(),reviewedBy:uid,reviewerName:staff.displayName||"Staff"},updatedAt:serverTimestamp(),updatedBy:uid});
       tx.set(doc(collection(db,"auditEvents")),{type:"patient-insurance-reviewed",patientId:p.id,actorUid:uid,at:serverTimestamp(),outcome:review.status});
     });
