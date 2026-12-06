@@ -1,4 +1,4 @@
-const CACHE="northstar-shell-v25";
+const CACHE="northstar-shell-v26";
 const SHELL=["./","./index.html","./favicon.svg","./manifest.webmanifest"];
 self.addEventListener("install",event=>{
   event.waitUntil(
