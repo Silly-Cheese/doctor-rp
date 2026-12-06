@@ -14,15 +14,15 @@ export function readInsurance(form,prefix=''){
 export function mountPatientInsurance({host,patient,canEdit,onSave}){
  if(!host)return;
  if((patient.profileLocked===true&&!window.NorthstarRecordLock?.canAccess(patient))||(patient.recordConfidential===true&&!window.NorthstarPatientAccess?.canView(patient))){host.remove();return;}
- const i=patient.insurance||{};
+ const i=patient.insurance||{},review=patient.insuranceReview||{};
  host.innerHTML='<div class="chart-section-title"><p class="eyebrow">Patient coverage</p><h4>Insurance information</h4></div><div class="nmc-insurance-summary"></div><p class="muted">Patient-reported fictional coverage; not an insurer eligibility confirmation.</p>';
  const grid=host.querySelector('.nmc-insurance-summary');
- for(const [k,v] of [['Status',i.status==='insured'?'Insurance on file':i.status==='none'?'Self-pay':'Not recorded'],['Provider',i.provider],['Member number',i.memberId],['Plan',i.plan],['Policy / group',i.policy]]){
+ for(const [k,v] of [['Status',i.status==='insured'?'Insurance on file':i.status==='none'?'Self-pay':'Not recorded'],['Provider',i.provider],['Member number',i.memberId],['Plan',i.plan],['Policy / group',i.policy],['Last review',i.status==='insured'?(review.status==='active'?'Active per review':review.status==='inactive'?'Inactive per review':'Needs review'):'Not applicable'],['Reviewed on',review.reviewedAt?.toDate?.().toLocaleDateString()],['Review source',review.reference]]){
   const cell=document.createElement('div'),a=document.createElement('span'),b=document.createElement('strong');a.textContent=k;b.textContent=v||'—';cell.append(a,b);grid.append(cell);
  }
  if(!canEdit||patient.profileLocked===true||patient.vitalStatus==='deceased'||patient.currentStatus==='deceased')return;
  const details=document.createElement('details');details.id='nmcInsuranceEdit';const title=document.createElement('summary');title.textContent='Edit insurance information';
- const form=document.createElement('form');form.innerHTML=insuranceFields()+'<button type="submit" class="primary-button">Save insurance</button><p role="status" class="muted"></p>';
+ const form=document.createElement('form');form.innerHTML=insuranceFields()+'<button type="submit" class="primary-button">Save insurance</button><p class="muted">Saving coverage resets its previous eligibility review.</p><p role="status" class="muted"></p>';
  for(const [k,v] of Object.entries({insuranceStatus:i.status||'unknown',insuranceProvider:i.provider,insuranceMemberId:i.memberId,insurancePlan:i.plan,insurancePolicy:i.policy}))form.elements.namedItem(k).value=v||'';
  form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('button');button.disabled=true;try{await onSave(readInsurance(form));details.open=false;}catch(err){form.querySelector('[role=status]').textContent=err.message||'Unable to save insurance.';}finally{button.disabled=false}};
  details.append(title,form);host.append(details);
