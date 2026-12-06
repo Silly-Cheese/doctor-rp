@@ -921,6 +921,18 @@ service cloud.firestore {
         && validInsuranceAccess(request.resource.data, encounterId);
       allow delete: if isBillingManager();
     }
+    // Explicitly published fictional RP invoices only. Names are not authentication.
+    match /insurancePublicLookup/{invoiceNumber} {
+      allow get: if resource.data.invoiceNumber == invoiceNumber
+        && activeInsuranceSnapshot(get(/databases/$(database)/documents/insuranceInvoiceVerifications/$(resource.data.snapshotId)).data);
+      allow list: if false;
+      allow create, update: if isBillingManager()
+        && request.resource.data.keys().hasOnly(['invoiceNumber','snapshotId'])
+        && request.resource.data.invoiceNumber == invoiceNumber
+        && getAfter(/databases/$(database)/documents/insuranceInvoiceVerifications/$(request.resource.data.snapshotId)).data.invoiceNumber == invoiceNumber
+        && newlyPublishedInsuranceSnapshot(getAfter(/databases/$(database)/documents/insuranceInvoiceVerifications/$(request.resource.data.snapshotId)).data, request.resource.data.snapshotId);
+      allow delete: if isBillingManager();
+    }
     match /insuranceInvoiceVerifications/{verificationId} {
       // Public can only retrieve one unguessable document; listing is always forbidden.
       allow get: if insuranceSnapshotShape(resource.data, verificationId)

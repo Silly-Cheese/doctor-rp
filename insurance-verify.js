@@ -21,10 +21,6 @@ const node=(tag,cls,value)=>{const item=document.createElement(tag);if(cls)item.
 
 let checking=false, generation=0;
 const clear=()=>{generation++;output.hidden=true;output.replaceChildren();status.textContent="";};
-const params=new URLSearchParams(location.hash.slice(1));
-const linkInvoice=(params.get("invoice")||"").toUpperCase();
-const linkCode=(params.get("access")||"").toUpperCase();
-if(/^NMC-[A-Z0-9]{10}$/.test(linkInvoice))form.elements.namedItem("invoiceNumber").value=linkInvoice;
 const normalizeInsurer=value=>String(value||"").normalize("NFKC").toLowerCase().trim().replace(/\brp\s*$/,"").replace(/[^\p{L}\p{N}]/gu,"");
 function insurerMatches(a,b){
  const x=normalizeInsurer(a),y=normalizeInsurer(b);
@@ -35,7 +31,7 @@ function insurerMatches(a,b){
  while(i<x.length&&j<y.length){if(x[i]===y[j]){i++;j++;continue;}if(++errors>1)return false;if(x.length>=y.length)i++;if(y.length>=x.length)j++;}
  return errors+(x.length-i)+(y.length-j)<=1;
 }
-document.querySelector("#ivClear").onclick=()=>{clear();form.reset();form.elements.namedItem("invoiceNumber").value=linkInvoice;};
+document.querySelector("#ivClear").onclick=()=>{clear();form.reset();};
 form.addEventListener("input",clear);
 function renderResult(invoice){
   const fragment=document.createDocumentFragment();
@@ -95,18 +91,19 @@ function renderResult(invoice){
 form.addEventListener("submit",async event=>{
   event.preventDefault();if(checking)return;clear();const current=++generation;
   const invoice=String(form.elements.namedItem("invoiceNumber").value||"").trim().toUpperCase();
-  const code=linkCode;
   const insurer=String(form.elements.namedItem("insurerName").value||"").trim();
-  if(!/^NMC-[A-Z0-9]{10}$/.test(invoice)||invoice!==linkInvoice||!/^[A-F0-9]{32}$/.test(code)||!insurer){
-    status.textContent="Open the private link from Northstar Billing and enter the matching invoice number and insurance company.";return;
+  if(!/^NMC-[A-Z0-9]{10}$/.test(invoice)||!insurer){
+    status.textContent="Enter a complete invoice number and insurance company name.";return;
   }
   const button=form.querySelector('button[type="submit"]');checking=true;button.disabled=true;button.textContent="Checking invoice…";status.textContent="Contacting Northstar billing records…";
   try{
-    const record=await getDocFromServer(doc(store,"insuranceInvoiceVerifications",invoice+"-"+code));
+    const lookup=await getDocFromServer(doc(store,"insurancePublicLookup",invoice));
+    if(!lookup.exists())throw Error("Unavailable");
+    const record=await getDocFromServer(doc(store,"insuranceInvoiceVerifications",lookup.get("snapshotId")));
     if(!record.exists()||record.get("invoiceNumber")!==invoice||!insurerMatches(insurer,record.get("insuranceProvider")))throw Error("Unavailable");
     if(current!==generation)return;
     renderResult(record.data());status.textContent="";output.scrollIntoView({block:"start",behavior:"smooth"});
   }catch{
-    if(current===generation)status.textContent="Invoice could not be verified. Check the insurer name and invoice number, or request a current private link from Northstar Billing.";
+    if(current===generation)status.textContent="Invoice could not be verified. Check the insurer name and invoice number, or ask Northstar Billing to publish the current invoice.";
   }finally{checking=false;button.disabled=false;button.textContent="Verify invoice";}
 });

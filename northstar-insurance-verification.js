@@ -63,8 +63,10 @@ async function publish(encounterId,rotate=false){
     doc(store,"insuranceInvoiceVerifications",invoice.invoiceNumber+"-"+code),
     snapshot(invoice,encounterId,code,expiresAt)
   );
+  if(!String(invoice.insuranceProvider||"").trim())throw Error("Set an insurance company on the invoice before publishing.");
+  batch.set(doc(store,"insurancePublicLookup",invoice.invoiceNumber),{invoiceNumber:invoice.invoiceNumber,snapshotId:invoice.invoiceNumber+"-"+code});
   await batch.commit();
-  return {invoiceNumber:invoice.invoiceNumber,code,expiresAt:expiresAt.toDate(),portal:portalURL()+ '#'+new URLSearchParams({invoice:invoice.invoiceNumber,access:code}).toString()};
+  return {invoiceNumber:invoice.invoiceNumber,code,expiresAt:expiresAt.toDate(),portal:portalURL()};
 }
 async function revoke(encounterId){
   const store=getFirestore(getApp());
@@ -85,7 +87,7 @@ const el=(tag,cls,text)=>{
 export function openInsuranceVerificationManagement(encounterId,invoiceNumber){
   const dialog=el("dialog","niv-dialog");
   const panel=el("div","niv-modal");
-  panel.innerHTML='<header><div><p class="niv-eyebrow">Insurance verification</p><h2>Share invoice securely</h2></div><button class="niv-close" type="button" aria-label="Close">×</button></header><p>Insurance representatives do not need an account. Give them the <strong>private invoice link</strong>. The public view contains charges and billing totals, but not patient names, diagnoses, medical notes, or patient identifiers.</p><p>Codes expire after 30 days. Editing the original invoice immediately makes the published copy unavailable until refreshed.</p><div class="niv-actions"><button data-action="publish" type="button">Issue / refresh link</button><button data-action="rotate" type="button" class="niv-secondary">Rotate link</button><button data-action="revoke" type="button" class="niv-danger">Revoke access</button></div><div class="niv-result" aria-live="polite"></div><p class="niv-disclaimer">Simulation records only. Verification confirms that the displayed financial snapshot matches a current Northstar billing record; it does not establish medical necessity, eligibility, or a real insurance obligation.</p>';
+  panel.innerHTML='<header><div><p class="niv-eyebrow">Insurance verification</p><h2>Publish fictional invoice</h2></div><button class="niv-close" type="button" aria-label="Close">×</button></header><p>Insurance representatives do not need an account. Give them the invoice number and insurer name. Publishing makes the fictional billing snapshot publicly retrievable by invoice number; the name check is not authentication. The public view contains charges and billing totals, but not patient names, diagnoses, medical notes, or patient identifiers.</p><p>Codes expire after 30 days. Editing the original invoice immediately makes the published copy unavailable until refreshed.</p><div class="niv-actions"><button data-action="publish" type="button">Publish / refresh lookup</button><button data-action="rotate" type="button" class="niv-secondary">Reset remittance access</button><button data-action="revoke" type="button" class="niv-danger">Revoke access</button></div><div class="niv-result" aria-live="polite"></div><p class="niv-disclaimer">Simulation records only. Verification confirms that the displayed financial snapshot matches a current Northstar billing record; it does not establish medical necessity, eligibility, or a real insurance obligation.</p>';
   dialog.append(panel);document.body.append(dialog);dialog.showModal();
   dialog.querySelector(".niv-close").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
@@ -106,11 +108,11 @@ export function openInsuranceVerificationManagement(encounterId,invoiceNumber){
         const data=await publish(encounterId,action==="rotate");
         const heading=el("strong","","Verification access is ready");
         const one=el("p","","Invoice number: "+data.invoiceNumber);
-        const two=el("p","","Share the private link with the designated insurer only.");
+        const two=el("p","","Share the invoice number and insurer name. No private link is needed.");
         const three=el("p","","Expires: "+data.expiresAt.toLocaleDateString());
         const link=el("a","","Open public verification portal");
         link.href=data.portal;link.target="_blank";link.rel="noopener noreferrer";
-        const copy=el("button","niv-secondary","Copy private invoice link");
+        const copy=el("button","niv-secondary","Copy portal address");
         copy.type="button";
         copy.onclick=async()=>{
           try{
