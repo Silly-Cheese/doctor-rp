@@ -239,7 +239,7 @@ service cloud.firestore {
       return exists(graceFundPath()) ? get(graceFundPath()).data.balanceCents : 0;
     }
     function validGraceDonation(e, id) {
-      let gift = get(/databases/$(database)/documents/nmcDonations/$(e.donationId)).data;
+      let gift = getAfter(/databases/$(database)/documents/nmcDonations/$(e.donationId)).data;
       return id == 'donation-' + e.donationId
         && gift.status == 'received' && gift.purpose == 'Patient care fund'
         && gift.amountCents == e.amountCents;
@@ -905,7 +905,7 @@ service cloud.firestore {
             && request.resource.data.updatedAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','cancelReason','cancelledBy','cancelledAt','updatedAt']))
           || (isAdministrator()
-            && !exists(/databases/$(database)/documents/waiverGraceEvents/$("donation-" + donationId))
+            && !existsAfter(/databases/$(database)/documents/waiverGraceEvents/$("donation-" + donationId))
             && resource.data.status == 'received'
             && request.resource.data.status == 'reversed'
             && request.resource.data.reversedBy == request.auth.uid
