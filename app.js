@@ -853,7 +853,23 @@ function canReviewInsurance(){
 function drawInsuranceDesk(){
   const host=document.querySelector("#insuranceSection");if(!host)return;
   if(!canAccessInsuranceDesk()){host.replaceChildren();return;}
-  renderInsuranceDesk({host,patients,canEdit:canReviewInsurance(),onChart:id=>{
+  renderInsuranceDesk({host,patients,canEdit:canReviewInsurance(),onRefresh:()=>{if(!host.classList.contains("hidden"))drawInsuranceDesk();},onSave:async(p,insurance)=>{
+    if(!canReviewInsurance())throw Error("Coverage editing is unavailable.");
+    const uid=auth.currentUser?.uid;if(!uid)throw Error("Sign in again.");
+    await runTransaction(db,async tx=>{
+      const ref=doc(db,"patients",p.id);
+      const [snap,staffSnap]=await Promise.all([tx.get(ref),tx.get(doc(db,"users",uid))]);
+      const live=snap.data(),staff=staffSnap.data();
+      if(!staff||staff.status!=="active"||!["administrator","physician","registration","nurse"].includes(staff.role)||(staff.role!=="administrator"&&staff.permissions?.editPatients===false)||(staff.role==="nurse"&&staff.permissions?.billingAccess!==true))throw Error("Coverage editing permission has changed.");
+      if(!live||live.profileLocked===true||live.recordConfidential===true||live.vitalStatus==="deceased"||live.currentStatus==="deceased")throw Error("This record is no longer available for editing.");
+      if(["status","provider","memberId","plan","policy","coveragePercent"].some(k=>(live.insurance?.[k]??null)!==(p.insurance?.[k]??null)))throw Error("Coverage changed. Close and reopen the editor.");
+      const changed=["status","provider","memberId","plan","policy","coveragePercent"].some(k=>(live.insurance?.[k]??null)!==(insurance[k]??null));
+      if(!changed)return;
+      tx.update(ref,{insurance,insuranceReview:null,updatedAt:serverTimestamp(),updatedBy:uid});
+      tx.set(doc(collection(db,"auditEvents")),{type:"patient-insurance-updated",patientId:p.id,actorUid:uid,at:serverTimestamp(),source:"insurance-desk"});
+    });
+    showToast("Insurance information saved.");
+  },onChart:id=>{
     const p=patients.find(x=>x.id===id);
     if(!canAccessInsuranceDesk()||!p||p.profileLocked===true||p.recordConfidential===true||p.vitalStatus==="deceased"||p.currentStatus==="deceased")return;
     openPatientChart(id);
