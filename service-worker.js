@@ -1,4 +1,4 @@
-const CACHE="northstar-shell-v26";
+const CACHE="northstar-shell-v27";
 const SHELL=["./","./index.html","./favicon.svg","./manifest.webmanifest"];
 self.addEventListener("install",event=>{
   event.waitUntil(
@@ -20,6 +20,8 @@ self.addEventListener("fetch",event=>{
   if(url.origin!==location.origin)return;
 
   if(event.request.mode==="navigate"){
+    // Verification is a separate online-only portal, never cache it as the staff shell.
+    if(url.pathname.endsWith("/verify.html")){event.respondWith(fetch(event.request,{cache:"no-store"}).catch(()=>new Response("Invoice verification requires an internet connection.",{status:503,headers:{"Content-Type":"text/plain"}})));return;}
     event.respondWith(
       fetch(event.request,{cache:"no-store"})
         .then(response=>{
