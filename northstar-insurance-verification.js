@@ -64,7 +64,7 @@ async function publish(encounterId,rotate=false){
     snapshot(invoice,encounterId,code,expiresAt)
   );
   await batch.commit();
-  return {invoiceNumber:invoice.invoiceNumber,code,expiresAt:expiresAt.toDate(),portal:portalURL()};
+  return {invoiceNumber:invoice.invoiceNumber,code,expiresAt:expiresAt.toDate(),portal:portalURL()+ '#'+new URLSearchParams({invoice:invoice.invoiceNumber,access:code}).toString()};
 }
 async function revoke(encounterId){
   const store=getFirestore(getApp());
@@ -85,7 +85,7 @@ const el=(tag,cls,text)=>{
 export function openInsuranceVerificationManagement(encounterId,invoiceNumber){
   const dialog=el("dialog","niv-dialog");
   const panel=el("div","niv-modal");
-  panel.innerHTML='<header><div><p class="niv-eyebrow">Insurance verification</p><h2>Share invoice securely</h2></div><button class="niv-close" type="button" aria-label="Close">×</button></header><p>Insurance representatives do not need an account. Give them the <strong>invoice number and private verification code</strong>. The public view contains charges and billing totals, but not patient names, diagnoses, medical notes, or patient identifiers.</p><p>Codes expire after 30 days. Editing the original invoice immediately makes the published copy unavailable until refreshed.</p><div class="niv-actions"><button data-action="publish" type="button">Issue / refresh code</button><button data-action="rotate" type="button" class="niv-secondary">Rotate code</button><button data-action="revoke" type="button" class="niv-danger">Revoke access</button></div><div class="niv-result" aria-live="polite"></div><p class="niv-disclaimer">Simulation records only. Verification confirms that the displayed financial snapshot matches a current Northstar billing record; it does not establish medical necessity, eligibility, or a real insurance obligation.</p>';
+  panel.innerHTML='<header><div><p class="niv-eyebrow">Insurance verification</p><h2>Share invoice securely</h2></div><button class="niv-close" type="button" aria-label="Close">×</button></header><p>Insurance representatives do not need an account. Give them the <strong>private invoice link</strong>. The public view contains charges and billing totals, but not patient names, diagnoses, medical notes, or patient identifiers.</p><p>Codes expire after 30 days. Editing the original invoice immediately makes the published copy unavailable until refreshed.</p><div class="niv-actions"><button data-action="publish" type="button">Issue / refresh link</button><button data-action="rotate" type="button" class="niv-secondary">Rotate link</button><button data-action="revoke" type="button" class="niv-danger">Revoke access</button></div><div class="niv-result" aria-live="polite"></div><p class="niv-disclaimer">Simulation records only. Verification confirms that the displayed financial snapshot matches a current Northstar billing record; it does not establish medical necessity, eligibility, or a real insurance obligation.</p>';
   dialog.append(panel);document.body.append(dialog);dialog.showModal();
   dialog.querySelector(".niv-close").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
@@ -106,15 +106,15 @@ export function openInsuranceVerificationManagement(encounterId,invoiceNumber){
         const data=await publish(encounterId,action==="rotate");
         const heading=el("strong","","Verification access is ready");
         const one=el("p","","Invoice number: "+data.invoiceNumber);
-        const two=el("p","","Verification code: "+data.code);
+        const two=el("p","","Share the private link with the designated insurer only.");
         const three=el("p","","Expires: "+data.expiresAt.toLocaleDateString());
         const link=el("a","","Open public verification portal");
         link.href=data.portal;link.target="_blank";link.rel="noopener noreferrer";
-        const copy=el("button","niv-secondary","Copy invoice number and code");
+        const copy=el("button","niv-secondary","Copy private invoice link");
         copy.type="button";
         copy.onclick=async()=>{
           try{
-            await navigator.clipboard.writeText("Invoice: "+data.invoiceNumber+"\nVerification code: "+data.code+"\nPortal: "+data.portal);
+            await navigator.clipboard.writeText(data.portal);
             copy.textContent="Copied";
           }catch{copy.textContent="Copy failed; select details above.";}
         };
