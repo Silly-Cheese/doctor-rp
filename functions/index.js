@@ -93,3 +93,57 @@ exports.northstarV4PrepareSurgery=onDocumentCreated({
    assignedUid:"",status:"requested",note:"Verify patient identity and handoff before transport."});
  });
 });
+
+
+/** Profile lock passcodes: private server-only records, scoped to account and lock epoch. */
+const {randomBytes,scryptSync,timingSafeEqual}=require("node:crypto");
+const lockOptions={region:"us-central1",timeoutSeconds:30};
+const validId=v=>typeof v==="string"&&v.length>0&&v.length<=128&&!v.includes("/");
+const lockAudit=(tx,actor,type,patientId,targetUid)=>tx.create(db.collection("profileAuthorizationAudit").doc(),{actorUid:actor.uid,type,patientId,targetUid,at:admin.firestore.FieldValue.serverTimestamp()});
+exports.northstarProfileAuthorization=onCall(lockOptions,async request=>{
+ const actor=await requireUser(request),data=request.data||{}, {action,patientId}=data;
+ if(!validId(patientId))throw new HttpsError("invalid-argument","Select a patient.");
+ const target=action==="authorize"||action==="selfCode"?actor.uid:data.targetUid||actor.uid;
+ if(!validId(target))throw new HttpsError("invalid-argument","Select a staff account.");
+ const patient=db.doc("patients/"+patientId), entry=patient.collection("profileAuthorizationPrivate").doc(target);
+ const setup=db.doc("system/setup"), targetUser=db.doc("users/"+target);
+ const result=await db.runTransaction(async tx=>{
+  const [p,e,s,u]=await Promise.all([tx.get(patient),tx.get(entry),tx.get(setup),tx.get(targetUser)]);
+  if(!p.exists||p.get("profileLocked")!==true)throw new HttpsError("failed-precondition","Profile is not locked.");
+  const epoch=Number(p.get("profileLockEpoch")||0), owner=s.get("initializedBy")===actor.uid;
+  const manager=owner||(actor.role==="administrator"&&p.get("profileLockedByUid")===actor.uid);
+  const existing=e.exists&&e.get("epoch")===epoch?e.data():{};
+  if(action==="status"){
+   if(target!==actor.uid&&!manager)throw new HttpsError("permission-denied","Not authorized.");
+   return {manager,enabled:!!existing.enabled,canCreate:!!existing.canCreate,hasCode:!!existing.hash};
+  }
+  if(action==="delegate"||action==="revoke"){
+   if(!manager)throw new HttpsError("permission-denied","Only the owner or lock issuer may delegate.");
+   if(action==="delegate"&&(!u.exists||u.get("status")!=="active"))throw new HttpsError("failed-precondition","Staff must be active.");
+   tx.set(entry,{epoch,enabled:action==="delegate",canCreate:action==="delegate"&&data.canCreate===true,failed:0,blockedUntil:0});
+   lockAudit(tx,actor,action,patientId,target);return {ok:true};
+  }
+  if(action==="selfCode"||action==="assignCode"){
+   if(action==="assignCode"?!manager:!(manager||existing.enabled&&existing.canCreate))throw new HttpsError("permission-denied","Code creation is not allowed.");
+   if(!u.exists||u.get("status")!=="active")throw new HttpsError("failed-precondition","Staff must be active.");
+   const code=String(data.code||"");
+   if(!/^\d{8,12}$/.test(code)||/^([0-9])\1+$/.test(code))throw new HttpsError("invalid-argument","Use an 8–12 digit passcode, not repeated digits.");
+   const salt=randomBytes(16).toString("hex"),hash=scryptSync(code,salt,32).toString("hex");
+   tx.set(entry,{epoch,enabled:true,canCreate:existing.canCreate===true||target===actor.uid&&manager,salt,hash,failed:0,blockedUntil:0});
+   lockAudit(tx,actor,action,patientId,target);return {ok:true};
+  }
+  if(action==="authorize"){
+   if(!existing.enabled||!existing.hash)return {ok:false};
+   const now=Date.now();if(Number(existing.blockedUntil||0)>now)return {ok:false,blocked:true};
+   const code=String(data.code||"");
+   const ok=/^\d{8,12}$/.test(code)&&timingSafeEqual(Buffer.from(existing.hash,"hex"),scryptSync(code,existing.salt,32));
+   const failures=ok?0:Number(existing.failed||0)+1;
+   tx.update(entry,{failed:failures>=5?0:failures,blockedUntil:failures>=5?now+15*60000:0});
+   lockAudit(tx,actor,ok?"passcode-accepted":"passcode-rejected",patientId,target);
+   return {ok,epoch,expiresAt:ok?now+15*60000:0};
+  }
+  throw new HttpsError("invalid-argument","Unknown authorization action.");
+ });
+ if(action==="authorize"&&!result.ok)throw new HttpsError(result.blocked?"resource-exhausted":"permission-denied",result.blocked?"Too many attempts. Try again later.":"Passcode rejected or not assigned.");
+ return result;
+});
