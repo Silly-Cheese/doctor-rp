@@ -86,3 +86,28 @@
   .staff-id-print-root .staff-id-qr{padding:.04in}.staff-id-print-root .staff-id-qr img{width:.91in;height:.91in}.staff-id-print-root .staff-id-qr span{font-size:.045in}
   .staff-id-print-root .staff-id-card-note{display:none}
 }
+
+/* Compact authorization workspace */
+#staffVerifyDialog [hidden]{display:none!important}
+#staffVerifyDialog .record-lock-gate-card{width:min(590px,94vw)}
+#staffVerifyDialog .record-lock-gate-hero{padding:10px 12px;grid-template-columns:38px 1fr;gap:10px}
+#staffVerifyDialog .gate-icon{width:36px;height:36px;font-size:.65rem}
+#staffVerifyDialog .record-lock-detail-grid{gap:6px;margin-top:8px}
+#staffVerifyDialog .record-lock-detail-grid>div{padding:8px 10px}
+.rl-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border:1px solid #dbe5eb;border-radius:12px;background:#f1f5f7;margin:14px 0 10px}
+.rl-tabs button{border:0;border-radius:8px;padding:10px 6px;background:transparent;color:#48616e;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer}
+.rl-tabs button.active{background:#fff;color:#0f4f70;box-shadow:0 1px 5px #193d5222}
+.rl-tabs button:focus-visible{outline:2px solid #0f5b82;outline-offset:2px}
+#staffVerifyDialog .record-lock-methods{grid-template-columns:1fr;margin-top:0}
+#staffVerifyDialog .record-lock-camera{min-height:0}
+#staffVerifyDialog .record-lock-camera video{height:170px}
+#profilePasscodePanel{display:grid;gap:10px;padding:16px}
+#profilePasscodePanel h3,#profilePasscodePanel h4{margin:0;color:#163446;font-size:1rem}
+#profilePasscodePanel p{margin:0;font-size:.78rem;color:#617680}
+#profilePasscodePanel label{display:grid;gap:6px;font-size:.8rem;font-weight:700;color:#314b59}
+#profilePasscodePanel input,#profilePasscodePanel select,#profilePasscodePanel textarea{width:100%;box-sizing:border-box}
+#profilePasscodeManagement,#rlReasonEdit{display:grid;gap:9px;padding-top:12px;border-top:1px solid #e1e8ec}
+#profilePasscodeManagement button{width:100%}
+#profilePasscodeAccess,#profilePasscodeSelf{width:100%}
+.record-lock-chart-banner [data-manage-profile-lock]{grid-column:2/-1;justify-self:start}
+@media(max-width:470px){#staffVerifyDialog .record-lock-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rl-tabs button{font-size:.68rem}}
