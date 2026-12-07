@@ -103,28 +103,53 @@ const lockAudit=(tx,actor,type,patientId,targetUid)=>tx.create(db.collection("pr
 exports.northstarProfileAuthorization=onCall(lockOptions,async request=>{
  const actor=await requireUser(request),data=request.data||{}, {action,patientId}=data;
  if(!validId(patientId))throw new HttpsError("invalid-argument","Select a patient.");
- const target=action==="authorize"||action==="selfCode"?actor.uid:data.targetUid||actor.uid;
+ const target=["authorize","selfCode","authorizeCredential","sessionStatus","updateReason"].includes(action)?actor.uid:data.targetUid||actor.uid;
  if(!validId(target))throw new HttpsError("invalid-argument","Select a staff account.");
  const patient=db.doc("patients/"+patientId), entry=patient.collection("profileAuthorizationPrivate").doc(target);
- const setup=db.doc("system/setup"), targetUser=db.doc("users/"+target);
+ const setup=db.doc("system/setup"), targetUser=db.doc("users/"+target), session=patient.collection("profileAuthorizationSessions").doc(actor.uid);
  const result=await db.runTransaction(async tx=>{
-  const [p,e,s,u]=await Promise.all([tx.get(patient),tx.get(entry),tx.get(setup),tx.get(targetUser)]);
+  const [p,e,s,u,g]=await Promise.all([tx.get(patient),tx.get(entry),tx.get(setup),tx.get(targetUser),tx.get(session)]);
   if(!p.exists||p.get("profileLocked")!==true)throw new HttpsError("failed-precondition","Profile is not locked.");
   const epoch=Number(p.get("profileLockEpoch")||0), owner=s.get("initializedBy")===actor.uid;
   const manager=owner||(actor.role==="administrator"&&p.get("profileLockedByUid")===actor.uid);
   const existing=e.exists&&e.get("epoch")===epoch?e.data():{};
+  const authorized=g.exists&&g.get("epoch")===epoch&&Number(g.get("expiresAt"))>Date.now();
+  const grant=()=>{const expiresAt=Date.now()+15*60000;tx.set(session,{epoch,expiresAt});return {ok:true,epoch,expiresAt};};
+  if(action==="sessionStatus")return {ok:authorized,epoch,expiresAt:authorized?g.get("expiresAt"):0};
+  if(action==="authorizeCredential"){
+   const issuer=p.get("profileLockedByUid");
+   if(!validId(issuer))throw new HttpsError("failed-precondition","Lock issuer is missing.");
+   const issuerUser=await tx.get(db.doc("users/"+issuer));
+   const raw=String(data.code||"").trim(),parts=raw.split("|"),credential=parts.length===4&&parts[0]==="NORTHSTAR-STAFF"?parts[3]:raw;
+   const canonical=credential.toUpperCase().replace(/[^A-Z0-9]/g,"");
+   const hash=require("node:crypto").createHash("sha256").update(canonical).digest("hex");
+   const attempt=patient.collection("profileAuthorizationAttempts").doc(actor.uid),a=await tx.get(attempt);
+   const previous=a.exists&&a.get("epoch")===epoch?a.data():{};
+   if(Number(previous.blockedUntil||0)>Date.now())return {ok:false,blocked:true};
+   const ok=canonical.length===20&&issuerUser.exists&&issuerUser.get("status")==="active"&&issuerUser.get("staffIdStatus")!=="revoked"&&issuerUser.get("staffCredentialHash")===hash&&(!(parts.length===4)||parts[1]===issuer&&parts[2]===issuerUser.get("staffId"));
+   const failed=ok?0:Number(previous.failed||0)+1;
+   tx.set(attempt,{epoch,failed:failed>=5?0:failed,blockedUntil:failed>=5?Date.now()+15*60000:0});
+   lockAudit(tx,actor,ok?"credential-accepted":"credential-rejected",patientId,actor.uid);
+   return ok?grant():{ok:false};
+  }
+  if(action==="updateReason"){
+   if(!manager||!authorized)throw new HttpsError("permission-denied","Authorize the profile before changing its lock.");
+   const reason=String(data.reason||"").trim();if(reason.length<5||reason.length>1000)throw new HttpsError("invalid-argument","Enter a reason of 5–1000 characters.");
+   tx.update(patient,{profileLockReason:reason,updatedAt:admin.firestore.FieldValue.serverTimestamp()});lockAudit(tx,actor,"lock-reason-updated",patientId,actor.uid);return {ok:true};
+  }
   if(action==="status"){
    if(target!==actor.uid&&!manager)throw new HttpsError("permission-denied","Not authorized.");
-   return {manager,enabled:!!existing.enabled,canCreate:!!existing.canCreate,hasCode:!!existing.hash};
+   return {manager,authorized,enabled:!!existing.enabled,canCreate:!!existing.canCreate,hasCode:!!existing.hash};
   }
   if(action==="delegate"||action==="revoke"){
-   if(!manager)throw new HttpsError("permission-denied","Only the owner or lock issuer may delegate.");
+   if(!manager||!authorized)throw new HttpsError("permission-denied","Authorize the profile before managing staff access.");
    if(action==="delegate"&&(!u.exists||u.get("status")!=="active"))throw new HttpsError("failed-precondition","Staff must be active.");
-   tx.set(entry,{epoch,enabled:action==="delegate",canCreate:action==="delegate"&&data.canCreate===true,failed:0,blockedUntil:0});
+   tx.set(entry,action==="delegate"?{...existing,epoch,enabled:true,canCreate:data.canCreate===true,failed:0,blockedUntil:0}:{epoch,enabled:false,canCreate:false,failed:0,blockedUntil:0});
+   if(action==="revoke")tx.delete(patient.collection("profileAuthorizationSessions").doc(target));
    lockAudit(tx,actor,action,patientId,target);return {ok:true};
   }
   if(action==="selfCode"||action==="assignCode"){
-   if(action==="assignCode"?!manager:!(manager||existing.enabled&&existing.canCreate))throw new HttpsError("permission-denied","Code creation is not allowed.");
+   if(action==="assignCode"?!(manager&&authorized):!((manager&&authorized)||(!manager&&existing.enabled&&existing.canCreate)))throw new HttpsError("permission-denied","Code creation is not allowed.");
    if(!u.exists||u.get("status")!=="active")throw new HttpsError("failed-precondition","Staff must be active.");
    const code=String(data.code||"");
    if(!/^\d{8,12}$/.test(code)||/^([0-9])\1+$/.test(code))throw new HttpsError("invalid-argument","Use an 8–12 digit passcode, not repeated digits.");
@@ -140,10 +165,10 @@ exports.northstarProfileAuthorization=onCall(lockOptions,async request=>{
    const failures=ok?0:Number(existing.failed||0)+1;
    tx.update(entry,{failed:failures>=5?0:failures,blockedUntil:failures>=5?now+15*60000:0});
    lockAudit(tx,actor,ok?"passcode-accepted":"passcode-rejected",patientId,target);
-   return {ok,epoch,expiresAt:ok?now+15*60000:0};
+   return ok?grant():{ok:false};
   }
   throw new HttpsError("invalid-argument","Unknown authorization action.");
  });
- if(action==="authorize"&&!result.ok)throw new HttpsError(result.blocked?"resource-exhausted":"permission-denied",result.blocked?"Too many attempts. Try again later.":"Passcode rejected or not assigned.");
+ if(["authorize","authorizeCredential"].includes(action)&&!result.ok)throw new HttpsError(result.blocked?"resource-exhausted":"permission-denied",result.blocked?"Too many attempts. Try again later.":"Passcode rejected or not assigned.");
  return result;
 });

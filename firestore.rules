@@ -94,6 +94,15 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/system/setup).data.initializedBy;
     }
 
+    function profileWriteAllowed(patientId) {
+      let p = /databases/$(database)/documents/patients/$(patientId);
+      let g = /databases/$(database)/documents/patients/$(patientId)/profileAuthorizationSessions/$(request.auth.uid);
+      return isActive() && patientId is string && exists(p)
+        && (!get(p).data.get('profileLocked', false)
+          || (exists(g) && get(g).data.epoch == get(p).data.get('profileLockEpoch', 0)
+            && get(g).data.expiresAt > request.time.toMillis()));
+    }
+
     function profileLockFieldsChanged() {
       return request.resource.data.diff(resource.data).affectedKeys().hasAny([
         'profileLocked',
@@ -391,7 +400,7 @@ service cloud.firestore {
       allow read: if isActive()
         && exists(/databases/$(database)/documents/patients/$(patientId))
         && (get(/databases/$(database)/documents/patients/$(patientId)).data.get('recordConfidential', false) == false || isAdministrator());
-      allow create: if canEditPatients()
+      allow create: if profileWriteAllowed(patientId) && (canEditPatients()
         && exists(/databases/$(database)/documents/patients/$(patientId))
         && get(/databases/$(database)/documents/patients/$(patientId)).data.get('recordConfidential', false) == false
         && request.resource.data.keys().hasOnly(['patientId','category','encounterId','title','body','status','version','amendsId','createdAt','updatedAt'])
@@ -422,15 +431,15 @@ service cloud.firestore {
           )
         )
         && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
-      allow update: if canEditPatients()
+        && request.resource.data.updatedAt == request.time);
+      allow update: if profileWriteAllowed(patientId) && (canEditPatients()
         && exists(/databases/$(database)/documents/patients/$(patientId))
         && get(/databases/$(database)/documents/patients/$(patientId)).data.get('recordConfidential', false) == false
         && resource.data.patientId == patientId
         && resource.data.status == 'active'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
         && request.resource.data.status == 'archived'
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time);
       allow delete: if false;
     }
 
@@ -439,7 +448,7 @@ service cloud.firestore {
       allow read: if isActive()
         && exists(/databases/$(database)/documents/patients/$(patientId))
         && (get(/databases/$(database)/documents/patients/$(patientId)).data.get('recordConfidential', false) == false || isAdministrator());
-      allow create: if canEditPatients()
+      allow create: if profileWriteAllowed(patientId) && (canEditPatients()
         && exists(/databases/$(database)/documents/patients/$(patientId))
         && get(/databases/$(database)/documents/patients/$(patientId)).data.get('recordConfidential', false) == false
         && request.resource.data.keys().hasOnly(['patientId','candidatePatientIds','reason','status','createdAt'])
@@ -450,11 +459,11 @@ service cloud.firestore {
         && request.resource.data.reason is string
         && request.resource.data.reason.size() <= 500
         && request.resource.data.status == 'open'
-        && request.resource.data.createdAt == request.time;
-      allow update: if isAdministrator()
+        && request.resource.data.createdAt == request.time);
+      allow update: if profileWriteAllowed(patientId) && (isAdministrator()
         && resource.data.status == 'open'
         && request.resource.data.status in ['resolved','dismissed']
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
       allow delete: if false;
     }
 
@@ -463,7 +472,7 @@ service cloud.firestore {
       allow read: if isActive()
         && exists(/databases/$(database)/documents/patients/$(patientId))
         && (get(/databases/$(database)/documents/patients/$(patientId)).data.get('recordConfidential', false) == false || isAdministrator());
-      allow create: if canEditPatients()
+      allow create: if profileWriteAllowed(patientId) && (canEditPatients()
         && exists(/databases/$(database)/documents/patients/$(patientId))
         && get(/databases/$(database)/documents/patients/$(patientId)).data.get('recordConfidential', false) == false
         && request.resource.data.keys().hasOnly(['patientId','category','encounterId','title','fileName','mimeType','fileSize','storagePath','status','version','supersedesId','createdAt','updatedAt'])
@@ -493,15 +502,15 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/patients/$(patientId)/attachments/$(request.resource.data.supersedesId)).data.get('version', 0) == request.resource.data.version - 1)
         )
         && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
-      allow update: if canEditPatients()
+        && request.resource.data.updatedAt == request.time);
+      allow update: if profileWriteAllowed(patientId) && (canEditPatients()
         && exists(/databases/$(database)/documents/patients/$(patientId))
         && get(/databases/$(database)/documents/patients/$(patientId)).data.get('recordConfidential', false) == false
         && resource.data.patientId == patientId
         && resource.data.status == 'active'
         && request.resource.data.status == 'archived'
         && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']));
       allow delete: if false;
     }
 
@@ -536,7 +545,7 @@ service cloud.firestore {
                       'profileLockRemovedByName',
                       'profileLockRemovalReason'
                     ]);
-      allow update: if isAdministrator()
+      allow update: if profileWriteAllowed(patientId) && (isAdministrator()
                     || (
                       canEditPatients()
                       && resource.data.get('vitalStatus', 'active') == 'active'
@@ -553,10 +562,10 @@ service cloud.firestore {
                       && request.resource.data.get('recordConfidentialReason', '') == 'deceased'
                       && request.resource.data.get('deceasedAccessUids', []).size() == 0
                       && !profileLockFieldsChanged()
-                    );
+                    ));
       // Allow verified demographic identity resolution for an unidentified
       // deceased patient without unlocking or changing confidential/deceased state.
-      allow update: if canManageRegistration()
+      allow update: if profileWriteAllowed(patientId) && (canManageRegistration()
         && resource.data.get('identityStatus', '') == 'unidentified'
         && resource.data.get('vitalStatus', '') == 'deceased'
         && request.resource.data.get('identityStatus', '') == 'verified'
@@ -568,16 +577,16 @@ service cloud.firestore {
         ])
         && request.resource.data.get('vitalStatus', '') == 'deceased'
         && request.resource.data.get('recordConfidential', false) == resource.data.get('recordConfidential', false)
-        && request.resource.data.get('deceasedAccessUids', []) == resource.data.get('deceasedAccessUids', []);
+        && request.resource.data.get('deceasedAccessUids', []) == resource.data.get('deceasedAccessUids', []));
       allow delete: if false; // Cloud Function only, after independent approval
     }
 
     match /encounters/{encounterId} {
       allow read: if isActive();
-      allow create: if canManageRegistration()
+      allow create: if profileWriteAllowed(request.resource.data.patientId) && (canManageRegistration()
                     && get(/databases/$(database)/documents/patients/$(request.resource.data.patientId)).data.get('vitalStatus', 'active') == 'active'
-                    && get(/databases/$(database)/documents/patients/$(request.resource.data.patientId)).data.get('currentStatus', '') != 'deceased';
-      allow update: if (
+                    && get(/databases/$(database)/documents/patients/$(request.resource.data.patientId)).data.get('currentStatus', '') != 'deceased');
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && ((
         canManageRegistration() && !confidentialEncounterFieldsChanged()
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['patientName'])
           || (
@@ -588,60 +597,60 @@ service cloud.firestore {
           ))
       ) || validProviderConfidentialUpdate()
         || validFailedAuthorizationAttempt()
-        || validAdministratorCaseUnlock();
+        || validAdministratorCaseUnlock());
       // A Doe identity may be confirmed after an encounter has been sealed or
       // marked deceased. Only synchronize the verified display name, never the
       // clinical or confidentiality fields.
-      allow update: if canManageRegistration()
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && (canManageRegistration()
         && resource.data.patientId is string
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientName','updatedAt'])
         && request.resource.data.updatedAt == request.time
         && getAfter(/databases/$(database)/documents/patients/$(resource.data.patientId)).data.get('identityStatus', '') == 'verified'
         && request.resource.data.patientName ==
-          getAfter(/databases/$(database)/documents/patients/$(resource.data.patientId)).data.get('displayName', '');
-      allow delete: if isAdministrator();
+          getAfter(/databases/$(database)/documents/patients/$(resource.data.patientId)).data.get('displayName', ''));
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /orders/{orderId} {
       allow read: if isActive();
-      allow create: if isProvider();
-      allow update: if isProvider() || isNurse() || isTechnician();
-      allow delete: if isAdministrator();
+      allow create: if profileWriteAllowed(request.resource.data.patientId) && (isProvider());
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && (isProvider() || isNurse() || isTechnician());
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /results/{resultId} {
       allow read: if isActive();
-      allow create: if isProvider() || isTechnician();
-      allow update: if isProvider() || isTechnician();
-      allow delete: if isAdministrator();
+      allow create: if profileWriteAllowed(request.resource.data.patientId) && (isProvider() || isTechnician());
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && (isProvider() || isTechnician());
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /clinicalNotes/{noteId} {
       allow read: if isActive();
-      allow create: if isProvider();
-      allow update: if isAdministrator()
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientId', 'patientName', 'mrn', 'updatedAt']);
-      allow delete: if isAdministrator();
+      allow create: if profileWriteAllowed(request.resource.data.patientId) && (isProvider());
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && (isAdministrator()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientId', 'patientName', 'mrn', 'updatedAt']));
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /noteAddenda/{addendumId} {
       allow read: if isActive();
-      allow create: if isProvider() && request.resource.data.authorUid == request.auth.uid;
-      allow update: if isAdministrator()
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientId', 'patientName', 'mrn', 'updatedAt']);
-      allow delete: if isAdministrator();
+      allow create: if profileWriteAllowed(request.resource.data.patientId) && (isProvider() && request.resource.data.authorUid == request.auth.uid);
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && (isAdministrator()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientId', 'patientName', 'mrn', 'updatedAt']));
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /observations/{observationId} {
       allow read: if isActive();
       allow create, update: if isNurse() || isProvider();
-      allow delete: if isAdministrator();
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /medicationAdministrations/{administrationId} {
       allow read: if isActive();
       allow create, update: if isNurse();
-      allow delete: if isAdministrator();
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /shifts/{shiftId} {
@@ -701,20 +710,20 @@ service cloud.firestore {
     match /labSpecimens/{specimenId} {
       allow read: if isActive();
       allow create, update: if isProvider() || isNurse() || isTechnician();
-      allow delete: if isAdministrator();
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /imagingStudies/{studyId} {
       allow read: if isActive();
       allow create, update: if isProvider() || isNurse() || isTechnician();
-      allow delete: if isAdministrator();
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /admissions/{admissionId} {
       allow read: if isActive();
-      allow create: if isProvider();
-      allow update: if isProvider() || isNurse() || isAdministrator();
-      allow delete: if isAdministrator();
+      allow create: if profileWriteAllowed(request.resource.data.patientId) && (isProvider());
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && (isProvider() || isNurse() || isAdministrator());
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /emsArrivals/{arrivalId} {
@@ -1179,19 +1188,19 @@ service cloud.firestore {
     match /dischargePlans/{planId} {
       allow read: if isActive();
       allow create, update: if isProvider();
-      allow delete: if isAdministrator();
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /procedures/{procedureId} {
       allow read: if isActive();
       allow create, update: if isProvider() || isNurse();
-      allow delete: if isAdministrator();
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /bloodBankRequests/{requestId} {
       allow read: if isActive();
       allow create, update: if isProvider() || isNurse() || isTechnician();
-      allow delete: if isAdministrator();
+      allow delete: if profileWriteAllowed(resource.data.patientId) && (isAdministrator());
     }
 
     match /supplyItems/{itemId} {
@@ -1457,7 +1466,7 @@ service cloud.firestore {
     }
     match /nmcSurgicalCases/{caseId} {
       allow read: if v4Role(['administrator','physician','nurse']);
-      allow create: if v4Role(['administrator','physician'])
+      allow create: if profileWriteAllowed(request.resource.data.patientId) && (v4Role(['administrator','physician'])
         && request.resource.data.keys().hasOnly([
           'patientId','encounterId','patientName','procedureName','room','scheduledDate',
           'priority','assignedUid','consentStatus','preopStatus','anesthesiaStatus','recoveryLocation','status','createdBy','updatedBy','createdAt','updatedAt','auditEventId'
@@ -1473,9 +1482,9 @@ service cloud.firestore {
         && request.resource.data.get('anesthesiaStatus','pending') in ['pending','requested','reviewed']
         && request.resource.data.get('recoveryLocation','PACU') in ['PACU','ICU','Inpatient','Observation']
         && request.resource.data.assignedUid is string
-        && v4Audit('nmcSurgicalCases',caseId,'created');
-      allow update: if v4Role(['administrator','physician','nurse'])
-        && v4Update('nmcSurgicalCases',caseId,['scheduled','preparing','in-progress','recovery','completed','cancelled']);
+        && v4Audit('nmcSurgicalCases',caseId,'created'));
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && (v4Role(['administrator','physician','nurse'])
+        && v4Update('nmcSurgicalCases',caseId,['scheduled','preparing','in-progress','recovery','completed','cancelled']));
       allow delete: if false;
     }
     match /nmcInfectionReviews/{reviewId} {
@@ -1597,7 +1606,7 @@ service cloud.firestore {
     }
     match /nmcPharmacyDispenses/{requestId} {
       allow read: if v4Role(['administrator','pharmacist','physician','nurse']);
-      allow create: if v4Role(['administrator','pharmacist','physician'])
+      allow create: if profileWriteAllowed(request.resource.data.patientId) && (v4Role(['administrator','pharmacist','physician'])
         && request.resource.data.keys().hasOnly([
           'patientId','encounterId','patientName','orderId','medicationName','quantity',
           'note','status','createdBy','updatedBy','createdAt','updatedAt','auditEventId'
@@ -1613,9 +1622,9 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.encounterId == request.resource.data.encounterId
         && get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.category == 'medication'
         && request.resource.data.note is string && request.resource.data.note.size() <= 220
-        && v4Audit('nmcPharmacyDispenses',requestId,'created');
-      allow update: if v4Role(['administrator','pharmacist'])
-        && v4Update('nmcPharmacyDispenses',requestId,['requested','verified','dispensed','returned','cancelled']);
+        && v4Audit('nmcPharmacyDispenses',requestId,'created'));
+      allow update: if profileWriteAllowed(resource.data.patientId) && profileWriteAllowed(request.resource.data.patientId) && (v4Role(['administrator','pharmacist'])
+        && v4Update('nmcPharmacyDispenses',requestId,['requested','verified','dispensed','returned','cancelled']));
       allow delete: if false;
     }
 
