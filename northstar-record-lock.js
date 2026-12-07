@@ -3,7 +3,10 @@ import { getApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore, collection, doc, getDoc, onSnapshot, setDoc, updateDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js";
 const app = getApp();
+const passcodeCall=httpsCallable(getFunctions(app,"us-central1"),"northstarProfileAuthorization");
+const passcodeAction=async(action,patientId,extra={})=>(await passcodeCall({action,patientId,...extra})).data;
 const auth = getAuth(app);
 const db = getFirestore(app);
 const ACCESS_MINUTES = 15;
@@ -50,6 +53,22 @@ function ensureUi(){
 }
 
 function bindUi(){
+  const panel=document.createElement("section");
+  panel.id="profilePasscodePanel";panel.className="record-lock-method";panel.hidden=true;
+  panel.innerHTML='<h3>Authorization passcode</h3><p>Use your assigned code instead of scanning a badge.</p><label>Personal passcode<input id="profilePasscode" type="password" inputmode="numeric" autocomplete="off" maxlength="12"></label><button type="button" class="primary-button" id="profilePasscodeAccess">Authorize access</button><button type="button" class="secondary-button" id="profilePasscodeSelf" hidden>Set my passcode</button><div id="profilePasscodeManagement" hidden><label>Staff member<select id="profilePasscodeStaff"></select></label><button type="button" class="secondary-button" id="profilePasscodeDelegate">Allow staff to create code</button><button type="button" class="secondary-button" id="profilePasscodeAssign">Assign passcode</button><button type="button" class="secondary-button" id="profilePasscodeRevoke">Revoke authorization</button></div>';
+  document.querySelector("#staffVerifyContext").after(panel);
+  const run=async(action)=>{
+    const p=patientById(state.verifyPatientId),code=document.querySelector("#profilePasscode").value,targetUid=document.querySelector("#profilePasscodeStaff").value;
+    if(!p||state.busy)return;state.busy=true;
+    try{
+      const result=await passcodeAction(action,p.id,{code,targetUid,canCreate:true});
+      document.querySelector("#profilePasscode").value="";
+      if(action==="authorize"){if(result.epoch!==Number(p.profileLockEpoch||0))throw Error("Lock changed. Reopen this profile.");await grantAccess(p,null,"authorization-passcode");}
+      else{toast("Authorization updated.");await refreshPasscodePanel(p);}
+    }catch(e){verifyMessage(e.message||"Authorization failed.",false);}finally{state.busy=false;}
+  };
+  for(const [id,action] of [["Access","authorize"],["Self","selfCode"],["Delegate","delegate"],["Assign","assignCode"],["Revoke","revoke"]])document.querySelector("#profilePasscode"+id).addEventListener("click",()=>run(action));
+
   document.querySelectorAll("[data-rl-close]").forEach(function(b){b.addEventListener("click",function(){if(b.dataset.rlClose==="staffVerifyDialog")stopScanner();document.querySelector("#"+b.dataset.rlClose)?.close();});});
   document.querySelector("#myStaffIdButton")?.addEventListener("click",function(){openBadge(auth.currentUser&&auth.currentUser.uid);});
   document.querySelector("#printStaffId")?.addEventListener("click",printBadge);
@@ -114,21 +133,34 @@ async function verifyCredential(raw,expectedUid){
 function verifyMessage(message,ok){document.querySelector("#staffVerifyResult").innerHTML='<div class="staff-scan-result '+(ok?"valid":"invalid")+'"><strong>'+(ok?"Staff ID verified":"Not verified")+'</strong><span>'+safe(message)+'</span></div>';}
 function verifyStatus(message){const n=document.querySelector("#staffVerifyStatus");if(n)n.textContent=message;}
 
+async function refreshPasscodePanel(patient){
+  const panel=document.querySelector("#profilePasscodePanel"),manage=document.querySelector("#profilePasscodeManagement"),self=document.querySelector("#profilePasscodeSelf");
+  panel.hidden=!patient;manage.hidden=true;self.hidden=true;
+  document.querySelector("#profilePasscode").value="";
+  if(!patient)return;
+  try{
+    const status=await passcodeAction("status",patient.id);
+    if(state.verifyPatientId!==patient.id)return;
+    manage.hidden=!status.manager;self.hidden=!(status.manager||status.canCreate);
+    const select=document.querySelector("#profilePasscodeStaff");
+    select.replaceChildren(...state.users.filter(u=>u.status==="active").map(u=>new Option(u.displayName||u.uid||u.id,u.uid||u.id)));
+  }catch(e){if(state.verifyPatientId===patient.id)verifyMessage("Passcode service unavailable. Existing Staff ID authorization remains available.",false);}
+}
 function openVerifier(mode,patient){
   state.verifyMode=mode;state.verifyPatientId=patient?patient.id:null;document.querySelector("#staffVerifyManual").value="";document.querySelector("#staffVerifyResult").innerHTML="";verifyStatus("Camera ready.");
   if(mode==="lock"&&patient){
     const issuer=userById(patient.profileLockedByUid);
     document.querySelector("#staffVerifyEyebrow").textContent="Restricted Patient Record";
-    document.querySelector("#staffVerifyTitle").textContent="Issuing Staff ID Required";
+    document.querySelector("#staffVerifyTitle").textContent="Authorize Profile Access";
     document.querySelector("#staffVerifyContext").innerHTML=
-      '<div class="record-lock-gate-hero"><div class="gate-icon">LOCK</div><div><strong>This patient profile is administratively locked.</strong><span>Registration can see the lock and reason, but opening the chart requires the issuing employee Staff ID credential.</span></div></div>'+
+      '<div class="record-lock-gate-hero"><div class="gate-icon">LOCK</div><div><strong>This patient profile is administratively locked.</strong><span>Registration can see the lock and reason, but opening the chart requires an assigned authorization passcode or the issuing employee Staff ID credential.</span></div></div>'+
       '<div class="record-lock-detail-grid"><div><span>Patient</span><strong>'+safe((patient.lastName||"")+", "+(patient.firstName||""))+'</strong></div><div><span>MRN</span><strong>'+safe(patient.mrn||"-")+'</strong></div>'+
       '<div><span>Lock reason</span><strong>'+safe(patient.profileLockReason||"Administrative restriction")+'</strong></div><div><span>Issued by</span><strong>'+safe(patient.profileLockedByName||(issuer&&issuer.displayName)||"Northstar Staff")+' / '+safe(patient.profileLockedByStaffId||(issuer&&issuer.staffId)||"Staff ID unavailable")+'</strong></div></div>';
   }else{
     document.querySelector("#staffVerifyEyebrow").textContent="Workforce Identity";document.querySelector("#staffVerifyTitle").textContent="Scan Staff ID";
     document.querySelector("#staffVerifyContext").innerHTML='<p class="form-banner">Scan a Northstar Staff ID to verify the employee and account status.</p>';
   }
-  document.querySelector("#staffVerifyDialog")?.showModal();
+  document.querySelector("#staffVerifyDialog")?.showModal();refreshPasscodePanel(mode==="lock"?patient:null);
 }
 async function handleCredential(raw,method){
   if(state.busy||!canonical((parsePayload(raw)||{}).credential||raw)){verifyMessage("Enter or scan a valid Staff ID credential.",false);return;}
@@ -162,10 +194,10 @@ async function scanPhoto(e){const f=e.target.files&&e.target.files[0];if(!f)retu
 async function stopScanner(){if(state.scanner){try{state.scanner.stop();state.scanner.destroy();}catch(_){}state.scanner=null;}if(state.loop)cancelAnimationFrame(state.loop);state.loop=0;if(state.stream)state.stream.getTracks().forEach(function(t){t.stop();});state.stream=null;const v=document.querySelector("#staffVerifyVideo");if(v){try{v.pause();}catch(_){}v.srcObject=null;}}
 
 function sessionKey(p){return "northstar:record-lock:"+p.id;}
-function hasAccess(p){if(!p||p.profileLocked!==true)return true;try{const g=JSON.parse(sessionStorage.getItem(sessionKey(p))||"{}");if(g.epoch!==Number(p.profileLockEpoch||0)||g.issuerUid!==p.profileLockedByUid||Number(g.expiresAt||0)<=Date.now()){sessionStorage.removeItem(sessionKey(p));return false;}return true;}catch(_){return false;}}
+function hasAccess(p){if(!p||p.profileLocked!==true)return true;try{const g=JSON.parse(sessionStorage.getItem(sessionKey(p))||"{}");if(g.uid!==auth.currentUser?.uid||g.epoch!==Number(p.profileLockEpoch||0)||g.issuerUid!==p.profileLockedByUid||Number(g.expiresAt||0)<=Date.now()){sessionStorage.removeItem(sessionKey(p));return false;}return true;}catch(_){return false;}}
 function sessionExpiry(p){try{return JSON.parse(sessionStorage.getItem(sessionKey(p))||"{}").expiresAt||0;}catch(_){return 0;}}
 async function grantAccess(p,issuer,method){
-  if(!p)return;const until=Date.now()+ACCESS_MINUTES*60000;sessionStorage.setItem(sessionKey(p),JSON.stringify({epoch:Number(p.profileLockEpoch||0),issuerUid:p.profileLockedByUid,expiresAt:until}));
+  if(!p)return;const until=Date.now()+ACCESS_MINUTES*60000;sessionStorage.setItem(sessionKey(p),JSON.stringify({uid:auth.currentUser?.uid,epoch:Number(p.profileLockEpoch||0),issuerUid:p.profileLockedByUid,expiresAt:until}));
   await audit("patient-profile-lock-access",{patientId:p.id,mrn:p.mrn||"",lockIssuerUid:p.profileLockedByUid,lockIssuerName:p.profileLockedByName||(issuer&&issuer.displayName)||"",verificationMethod:method,accessExpiresAt:new Date(until)});
   verifyMessage("Credential accepted. Access granted for "+ACCESS_MINUTES+" minutes.",true);toast("Restricted record access granted for "+ACCESS_MINUTES+" minutes.");await stopScanner();
   setTimeout(function(){document.querySelector("#staffVerifyDialog")?.close();openPatient(p.id);},250);
@@ -186,7 +218,7 @@ async function submitLock(e){
   e.preventDefault();if(!isAdmin())return;const p=patientById(state.selectedPatientId),me=userById(auth.currentUser&&auth.currentUser.uid)||state.profile,r=document.querySelector("#recordLockReason").value.trim(),b=e.currentTarget.querySelector("button[type='submit']");
   if(!p||p.profileLocked===true||r.length<5){toast("Enter a meaningful lock reason.");return;}if(!me||!me.staffId||!me.staffCredentialHash){toast("Your Staff ID is required.");return;}b.disabled=true;b.textContent="Locking...";
   try{await updateDoc(doc(db,"patients",p.id),{profileLocked:true,profileLockReason:r,profileLockedByUid:auth.currentUser.uid,profileLockedByName:me.displayName||"Northstar Administrator",profileLockedByStaffId:me.staffId,profileLockedAt:serverTimestamp(),profileLockEpoch:Number(p.profileLockEpoch||0)+1,updatedAt:serverTimestamp()});
-    await audit("patient-profile-locked",{patientId:p.id,mrn:p.mrn||"",reason:r,issuerStaffId:me.staffId});sessionStorage.removeItem(sessionKey(p));document.querySelector("#recordLockDialog")?.close();document.querySelector("#patientChartDialog")?.close();toast("Patient profile locked. Issuing Staff ID verification is now required.");
+    await audit("patient-profile-locked",{patientId:p.id,mrn:p.mrn||"",reason:r,issuerStaffId:me.staffId});sessionStorage.removeItem(sessionKey(p));document.querySelector("#recordLockDialog")?.close();document.querySelector("#patientChartDialog")?.close();toast("Patient profile locked. Authorization is now required. Select the locked patient to manage passcodes.");
   }catch(_){toast("Unable to lock this patient profile.");}finally{b.disabled=false;b.textContent="Lock Profile";}
 }
 function openUnlockDialog(id){if(!isAdmin())return;const p=patientById(id||state.selectedPatientId);if(!p||p.profileLocked!==true||!hasAccess(p))return;state.selectedPatientId=p.id;document.querySelector("#recordUnlockForm").reset();document.querySelector("#recordUnlockContext").innerHTML="<strong>"+safe(p.lastName)+", "+safe(p.firstName)+"</strong><span>"+safe(p.mrn||"")+" / Current reason: "+safe(p.profileLockReason||"Administrative restriction")+"</span>";document.querySelector("#recordUnlockDialog")?.showModal();}
