@@ -11,12 +11,12 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const ACCESS_MINUTES = 15;
 const ROLES = {administrator:"Administrator",physician:"Physician",nurse:"Registered Nurse",registration:"Registration",technician:"Clinical Technician",staff:"Clinical Staff"};
-const state = {profile:null,users:[],patients:[],selectedPatientId:null,verifyMode:"general",verifyPatientId:null,scanner:null,stream:null,loop:0,busy:false,unsubs:[],provisioning:new Set(),queued:false};
+const state = {profile:null,users:[],patients:[],selectedPatientId:null,verifyMode:"general",verifyPatientId:null,scanner:null,stream:null,loop:0,busy:false,unsubs:[],provisioning:new Set(),queued:false,patientIndex:new Map(),userIndex:new Map(),dirty:new Set(),observer:null,provisionRunning:false};
 
 function safe(v){return String(v==null?"":v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;");}
 function toast(m){const n=document.querySelector("#toast");if(!n)return;n.textContent=m;n.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(function(){n.classList.remove("show");},3400);}
-function patientById(id){return state.patients.find(function(p){return p.id===id;})||null;}
-function userById(id){return state.users.find(function(u){return (u.uid||u.id)===id;})||null;}
+function patientById(id){return state.patientIndex.get(id)||null;}
+function userById(id){return state.userIndex.get(id)||null;}
 function isAdmin(){return state.profile&&state.profile.status==="active"&&state.profile.role==="administrator";}
 function roleLabel(u){const k=u&&u.requestedRole&&u.requestedRole!=="staff"?u.requestedRole:u&&u.role;return ROLES[k]||ROLES[u&&u.role]||"Clinical Staff";}
 function audit(type,details){if(!auth.currentUser)return Promise.resolve();return setDoc(doc(collection(db,"auditEvents")),Object.assign({type:type,actorUid:auth.currentUser.uid,actorName:state.profile&&state.profile.displayName||"Northstar Staff",at:serverTimestamp()},details||{})).catch(function(){});}
@@ -258,7 +258,7 @@ async function submitUnlock(e){
 }
 
 function decoratePatients(){
-  const map=new Map(state.patients.map(function(p){return[p.id,p];}));
+  const map=state.patientIndex;
   document.querySelectorAll("[data-patient-id]").forEach(function(node){
     const p=map.get(node.dataset.patientId);if(!p)return;const locked=p.profileLocked===true;node.classList.toggle("profile-record-locked",locked);
     const primary=node.querySelector(".patient-primary")||node.querySelector("div:nth-child(2)"),chip=node.querySelector(".record-lock-chip"),reason=node.querySelector(".record-lock-reason");
@@ -289,7 +289,37 @@ function decorateChart(){
     if(isAdmin()&&!body.querySelector("[data-lock-profile]"))body.querySelector(".chart-actions")?.insertAdjacentHTML("beforeend",'<button class="secondary-button record-lock-button" type="button" data-lock-profile="'+safe(p.id)+'">Lock Profile</button>');
   }
 }
-function decorate(){if(state.queued)return;state.queued=true;requestAnimationFrame(function(){state.queued=false;decoratePatients();decorateStaff();decorateSelf();decorateChart();});}
+function decorate(...areas){
+  for(const area of areas.length?areas:["patients","staff","self","chart"])state.dirty.add(area);
+  if(state.queued)return;state.queued=true;
+  setTimeout(function(){
+    state.queued=false;const dirty=new Set(state.dirty);state.dirty.clear();
+    if(!state.profile)return;
+    try{
+      if(dirty.has("patients"))decoratePatients();
+      if(dirty.has("staff"))decorateStaff();
+      if(dirty.has("self"))decorateSelf();
+      if(dirty.has("chart"))decorateChart();
+    }finally{state.observer?.takeRecords();}
+  },75);
+}
+function observeLockChanges(records){
+  const selectors={patients:"[data-patient-id]",staff:"[data-managed-staff],#staffAccountManager,.staff-admin-subhead",self:".user-chip-copy",chart:"#patientChartBody,#patientChartDialog"};
+  const areas=new Set();
+  for(const record of records){
+    const target=record.target;
+    if(target.nodeType!==1)continue;
+    if(target.closest("#staffVerifyDialog,#staffIdDialog,#recordLockDialog,#recordUnlockDialog"))continue;
+    for(const [area,selector] of Object.entries(selectors)){
+      if(areas.has(area))continue;
+      if(target.closest(selector)){areas.add(area);continue;}
+      for(const node of [...record.addedNodes,...record.removedNodes]){
+        if(node.nodeType===1&&(node.matches(selector)||node.querySelector(selector))){areas.add(area);break;}
+      }
+    }
+  }
+  if(areas.size)decorate(...areas);
+}
 
 function bindGlobal(){
   document.addEventListener("click",function(e){const t=e.target.closest("[data-patient-id]");if(!t)return;const p=patientById(t.dataset.patientId);if(!p)return;state.selectedPatientId=p.id;if(p.profileLocked===true&&!hasAccess(p)){e.preventDefault();e.stopImmediatePropagation();openVerifier("lock",p);return;}setTimeout(decorate,0);},true);
@@ -302,12 +332,13 @@ function bindGlobal(){
     const reissue=e.target.closest("[data-reissue-staff-id]");if(reissue){if(confirm("Reissue this Staff ID credential? Previously printed credentials for this employee will stop working."))await issueStaffId(reissue.dataset.reissueStaffId,true);return;}
     if(e.target.closest("[data-scan-staff-id]"))openVerifier("general",null);
   });
-  new MutationObserver(decorate).observe(document.body,{childList:true,subtree:true});
+  state.observer=new MutationObserver(observeLockChanges);state.observer.observe(document.body,{childList:true,subtree:true});
+  const chart=document.querySelector("#patientChartDialog");if(chart)new MutationObserver(()=>decorate("chart")).observe(chart,{attributes:true,attributeFilter:["open"]});
 }
-function stop(){state.unsubs.forEach(function(u){try{u();}catch(_){}});state.unsubs=[];state.users=[];state.patients=[];state.profile=null;stopScanner();}
+function stop(){state.unsubs.forEach(function(u){try{u();}catch(_){}});state.unsubs=[];state.users=[];state.patients=[];state.userIndex.clear();state.patientIndex.clear();state.dirty.clear();state.profile=null;stopScanner();}
 async function start(user){
   stop();if(!user)return;const ps=await getDoc(doc(db,"users",user.uid));if(!ps.exists())return;state.profile=Object.assign({id:ps.id},ps.data());if(state.profile.status!=="active")return;
-  [["users","users"],["patients","patients"]].forEach(function(pair){const unsub=onSnapshot(collection(db,pair[0]),function(snap){state[pair[1]]=snap.docs.map(function(d){return Object.assign({id:d.id},d.data());});if(pair[1]==="users"){const me=userById(user.uid);if(me)state.profile=Object.assign({},state.profile,me);provisionMissing().catch(function(){});}decorate();},function(){state[pair[1]]=[];decorate();});state.unsubs.push(unsub);});decorate();
+  [["users","users"],["patients","patients"]].forEach(function(pair){const unsub=onSnapshot(collection(db,pair[0]),function(snap){const index=pair[1]==="users"?state.userIndex:state.patientIndex;for(const change of snap.docChanges()){const d=change.doc;if(change.type==="removed")index.delete(d.id);else index.set(d.id,Object.assign({id:d.id},d.data()));}state[pair[1]]=Array.from(index.values());if(pair[1]==="users"){const me=userById(user.uid);if(me)state.profile=Object.assign({},state.profile,me);if(!state.provisionRunning){state.provisionRunning=true;provisionMissing().catch(function(){}).finally(()=>{state.provisionRunning=false;});}decorate("staff","self","chart");}else decorate("patients","chart");},function(){state[pair[1]]=[];(pair[1]==="users"?state.userIndex:state.patientIndex).clear();decorate();});state.unsubs.push(unsub);});decorate();
 }
 window.NorthstarRecordLock={canAccess:function(v){const p=typeof v==="string"?patientById(v):v;return !p||p.profileLocked!==true||hasAccess(p);},openGate:function(id){const p=patientById(id);if(p)openVerifier("lock",p);},openStaffBadge:openBadge};
 
