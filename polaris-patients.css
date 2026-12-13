@@ -1,0 +1,26 @@
+/* Polaris G4: patient registry and chart presentation; no access-control overrides. */
+@media screen{
+#patientsSection .nmc-registry-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+#patientsSection .nmc-registry-stat{border-radius:9px;box-shadow:none;padding:14px 16px}
+#patientsSection .nmc-registry-tools{padding:16px;background:#fff;border:1px solid #d4dee7;border-radius:10px}
+.polaris-registry-toolbar,.polaris-registry-pagination{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
+.polaris-registry-toolbar .nmc-registry-count{margin:0;margin-right:auto}
+.polaris-registry-toolbar label{display:flex;align-items:center;gap:8px;color:#506578;font-size:12px}
+.polaris-registry-toolbar select{width:auto;min-height:36px;padding:5px 10px;border-radius:7px}
+.polaris-registry-pagination{justify-content:flex-end;color:#506578;font-size:13px}
+#patientsSection .patient-row{padding-block:12px}
+#patientsSection .patient-avatar{border-radius:9px;background:#e4eff0;color:#17575d}
+#patientsSection .patient-primary strong{font-size:.94rem}
+#patientsSection .nmc-registry-panel{border-radius:10px;box-shadow:none}
+#patientChartDialog .modal-header{border-bottom:1px solid #d4dee7}
+#patientChartBody .chart-banner{border-radius:9px}
+#patientChartBody .chart-section{border-radius:10px;scroll-margin-top:14px}
+#patientChartBody .nmc-chart-overview>div{border-radius:8px}
+#patientChartBody .history-row{border-bottom:1px solid #dce4eb;padding-block:14px}
+#patientChartBody .detail-list dt{color:#506578;font-weight:600}
+#patientChartBody .detail-list dd{line-height:1.55}
+#patientChartBody .chart-section-title h4{font-size:1.05rem;letter-spacing:-.015em}
+#patientChartBody :is(.nmc-record-item,.nmc-record-editor,.nmc-quality-warning){border-radius:8px}
+#patientChartBody .history-list{max-height:520px}
+@media(max-width:700px){#patientsSection .nmc-registry-summary{grid-template-columns:repeat(2,minmax(0,1fr))}#patientsSection .nmc-registry-tools{padding:12px}.polaris-registry-toolbar{gap:8px}.polaris-registry-toolbar .nmc-registry-count{flex-basis:100%}.polaris-registry-pagination{justify-content:space-between}}
+}
