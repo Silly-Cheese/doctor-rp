@@ -1,3 +1,4 @@
+import {clinicalQueue,serviceMatches} from "./polaris-orders.mjs";
 import {ORDER_GROUPS,buildClinicalChoices,selectOrderChoice} from "./northstar-clinical-order-data.js";
 import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
@@ -225,7 +226,7 @@ function injectDialogs() {
         <div class="modal-body form-grid">
           <div id="clinicalOrderPatient" class="patient-context"></div>
           <div class="field-row"><input id="orderCategory" type="hidden" value="laboratory"><label><span>Priority</span><select id="orderPriority" required><option value="routine">Routine</option><option value="urgent">Urgent</option><option value="stat">STAT</option></select></label></div>
-          <div class="clinical-order-selectors"><label><span>Service group</span><select id="orderGroup" required></select></label><label><span>Clinical order</span><select id="orderName" required></select></label></div><p id="orderBillingHint" class="clinical-order-hint" aria-live="polite">Select an order to see its billing-rate match. Rates are estimates, not verified insurance coverage.</p>
+          <label><span>Find a service in this group</span><input id="polarisServiceSearch" type="search" autocomplete="off" placeholder="Service name or code"></label><div class="clinical-order-selectors"><label><span>Service group</span><select id="orderGroup" required></select></label><label><span>Clinical order</span><select id="orderName" required></select></label></div><p id="orderBillingHint" class="clinical-order-hint" aria-live="polite">Select an order to see its billing-rate match. Rates are estimates, not verified insurance coverage.</p>
           <div id="medicationOrderFields" class="clinical-grid hidden"><label><span>Dose</span><input id="orderDose" placeholder="Entered by provider"></label><label><span>Route</span><select id="orderRoute"><option value="">Select route</option><option>PO</option><option>IV</option><option>IM</option><option>Subcutaneous</option><option>Inhaled</option><option>Topical</option><option>Other</option></select></label><label><span>Frequency</span><input id="orderFrequency" placeholder="Once, PRN, etc."></label></div>
           <label><span>Instructions / indication</span><textarea id="orderInstructions" rows="3" placeholder="Clinical instructions or reason for order"></textarea></label>
         </div>
@@ -289,7 +290,7 @@ function refreshClinicalOrderNames(){
  if(!group||!names)return;
  const previous=names.value;
  names.replaceChildren();
- const options=clinicalOrderChoices.filter(x=>x.group===group.value);
+ const options=serviceMatches(clinicalOrderChoices,group.value,document.querySelector("#polarisServiceSearch")?.value||"");
  for(const item of options){const opt=document.createElement("option");opt.value=item.name;opt.textContent=item.name;names.append(opt)}
  if(options.some(x=>x.name===previous))names.value=previous;
  if(!options.length){const opt=document.createElement("option");opt.value="";opt.textContent="No services configured";names.append(opt)}
@@ -841,15 +842,34 @@ function renderClinicalWorkspace() {
     <div class="clinical-pane">${state.activeTab === "notes" ? notesPane(encounter) : state.activeTab === "orders" ? ordersPane(encounter) : state.activeTab === "results" ? resultsPane(encounter) : state.activeTab === "mar" ? marPane(encounter, patient) : timelinePane(encounter)}</div>`;
 }
 
+const queuePages={orders:1,results:1};
+function queueControls(section,kind,render){
+ let bar=section.querySelector(".polaris-queue-controls");
+ if(bar)return bar;
+ bar=document.createElement("div");bar.className="polaris-queue-controls";
+ const statuses=kind==="orders"?[["all","All orders"],["open","Open"],["closed","Closed"],["stat","STAT"]]:[["all","All results"],["unreviewed","Unreviewed"],["reviewed","Reviewed"],["abnormal","Abnormal"]];
+ bar.innerHTML='<label>Search<input type="search" autocomplete="off" placeholder="Patient, MRN or service"></label>'+ (kind==="orders"?'<label>Department<select class="pq-category"><option value="all">All departments</option><option value="laboratory">Laboratory</option><option value="imaging">Imaging</option><option value="medication">Medication</option><option value="procedure">Procedures</option><option value="other">Other</option></select></label>':"")+'<label>Status<select class="pq-status">'+statuses.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join("")+'</select></label><div class="pq-pages"><button type="button" class="secondary-button compact" data-pq-prev>Previous</button><span class="pq-count" aria-live="polite"></span><button type="button" class="secondary-button compact" data-pq-next>Next</button></div>';
+ section.querySelector(".panel").before(bar);
+ bar.addEventListener("input",()=>{queuePages[kind]=1;render()});
+ bar.querySelector("[data-pq-prev]").onclick=()=>{queuePages[kind]--;render()};
+ bar.querySelector("[data-pq-next]").onclick=()=>{queuePages[kind]++;render()};
+ return bar;
+}
+function queueView(section,kind,items,render){
+ const bar=queueControls(section,kind,render);
+ const model=clinicalQueue(items,{kind,term:bar.querySelector("input").value,category:bar.querySelector(".pq-category")?.value||"all",status:bar.querySelector(".pq-status").value,page:queuePages[kind]});
+ queuePages[kind]=model.page;bar.querySelector(".pq-count").textContent=model.total+" matches · Page "+model.page+" of "+model.pages;
+ bar.querySelector("[data-pq-prev]").disabled=model.page===1;bar.querySelector("[data-pq-next]").disabled=model.page===model.pages;return model.rows;
+}
 function renderOrdersPage() {
   const section = document.querySelector("#ordersSection");
   if (!section || !state.profile) return;
   const panel = section.querySelector(".panel");
   if (!panel) return;
   const activeIds = new Set(state.encounters.filter((item) => item.status !== "discharged").map((item) => item.id));
-  const orders = state.orders.filter((item) => activeIds.has(item.encounterId)).sort((a, b) => timeValue(b.createdAt) - timeValue(a.createdAt));
+  const orders = queueView(section,"orders",state.orders.filter(item=>activeIds.has(item.encounterId)),renderOrdersPage);
   if (!orders.length) {
-    panel.innerHTML = '<div class="empty-state compact-empty"><h4>No active orders</h4><p>Orders for current encounters will appear here.</p></div>';
+    panel.innerHTML = '<div class="empty-state compact-empty"><h4>No matching orders</h4><p>Change the filters or wait for new orders.</p></div>';
     return;
   }
   panel.innerHTML = `<div class="clinical-page-list">${orders.map((order) => {
@@ -866,12 +886,12 @@ function renderResultsPage() {
   if (!section || !state.profile) return;
   const panel = section.querySelector(".panel");
   if (!panel) return;
-  const results = [...state.results].sort((a, b) => timeValue(b.createdAt) - timeValue(a.createdAt));
+  const results = queueView(section,"results",state.results,renderResultsPage);
   if (!results.length) {
-    panel.innerHTML = '<div class="empty-state compact-empty"><h4>No finalized results</h4><p>Diagnostic results will appear here when finalized.</p></div>';
+    panel.innerHTML = '<div class="empty-state compact-empty"><h4>No matching results</h4><p>Change the filters or wait for finalized results.</p></div>';
     return;
   }
-  panel.innerHTML = `<div class="clinical-page-list">${results.slice(0, 50).map((result) => `<div class="clinical-page-card"><div><p class="clinical-page-label">${safe(result.mrn || "Patient")}</p><strong>${safe(result.patientName || "Patient")}</strong><span>${safe(result.orderName || "Diagnostic Result")}</span></div><div><p class="clinical-page-label">Finding</p><strong>${safe(result.summary || "Finalized")}</strong><span>${safe(formatDateTime(result.createdAt))}</span></div><div><p class="clinical-page-label">Status</p><span class="clinical-badge ${result.abnormal ? "abnormal" : result.status === "reviewed" ? "reviewed" : "complete"}">${safe(result.abnormal ? "Abnormal" : formatStatus(result.status))}</span></div><div>${result.status !== "reviewed" && canPhysician() ? `<button class="clinical-mini-button" type="button" data-review-result="${safe(result.id)}">Review</button>` : ""}</div></div>`).join("")}</div>`;
+  panel.innerHTML = `<div class="clinical-page-list">${results.map((result) => `<div class="clinical-page-card"><div><p class="clinical-page-label">${safe(result.mrn || "Patient")}</p><strong>${safe(result.patientName || "Patient")}</strong><span>${safe(result.orderName || "Diagnostic Result")}</span></div><div><p class="clinical-page-label">Finding</p><strong>${safe(result.summary || "Finalized")}</strong><span>${safe(formatDateTime(result.createdAt))}</span></div><div><p class="clinical-page-label">Status</p><span class="clinical-badge ${result.abnormal ? "abnormal" : result.status === "reviewed" ? "reviewed" : "complete"}">${safe(result.abnormal ? "Abnormal" : formatStatus(result.status))}</span></div><div>${result.status !== "reviewed" && canPhysician() ? `<button class="clinical-mini-button" type="button" data-review-result="${safe(result.id)}">Review</button>` : ""}</div></div>`).join("")}</div>`;
 }
 
 function renderClinicalSurfaces() {
@@ -934,11 +954,15 @@ function bindGlobalActions() {
 }
 
 injectDialogs();
+document.querySelector("#polarisServiceSearch")?.addEventListener("input",refreshClinicalOrderNames);
 bindGlobalActions();
 
 onAuthStateChanged(auth, async (user) => {
   stopListeners();
   state.profile = null;
+  for(const key of ["patients","encounters","notes","orders","results","administrations","observations","audits"])state[key]=[];
+  for(const id of ["ordersSection","resultsSection"]){const section=document.getElementById(id);section?.querySelector(".polaris-queue-controls")?.remove();section?.querySelector(".panel")?.replaceChildren();}
+  queuePages.orders=queuePages.results=1;
   if (!user) {
     renderClinicalSurfaces();
     return;
