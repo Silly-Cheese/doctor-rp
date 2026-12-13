@@ -2,11 +2,11 @@ import {VITALS,vitalHistory,vitalSeries} from "./polaris-ehr-model.mjs";
 // Use existing chart DOM and already loaded encounters. No new reads or record access.
 export function mountEhrNavigation(host,encounters,patientId){
  const nav=document.createElement("nav");nav.className="polaris-ehr-nav";nav.setAttribute("aria-label","Chart sections");
- const sections=[["Overview",".chart-grid"],["Visit history",".history-section:not([id])"],["Vitals","#polarisVitals"],["Insurance","#nmcPatientInsurance"],["Contacts","#nmcPatientContacts"],["Record quality","#nmcPatientQuality"],["Clinical notes","#nmcRecordWorkspace"],["Attachments","#nmcAttachmentVault"]];
+ const sections=[["Overview",".chart-grid"],["Visit history",".history-section:not([id])"],["Vitals","#polarisVitals"],["Insurance","#nmcPatientInsurance"],["Contacts","#nmcPatientContacts"],["Record quality","#nmcPatientQuality"],["Encounter care","#clinicalWorkspace"],["Clinical notes","#nmcRecordWorkspace"],["Attachments","#nmcAttachmentVault"]];
  const vital=document.createElement("section");vital.id="polarisVitals";vital.className="chart-section polaris-vitals";
  host.querySelector("#nmcPatientInsurance").before(vital);
  renderVitals(vital,vitalHistory(encounters,patientId));
- for(const [label,selector] of sections){const target=host.querySelector(selector);if(!target)continue;const button=document.createElement("button");button.type="button";button.textContent=label;button.onclick=()=>{if(!target.isConnected||!host.closest("dialog")?.open)return;target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true})};nav.append(button)}
+ for(const [label,selector] of sections){if(selector!=="#clinicalWorkspace"&&!host.querySelector(selector))continue;const button=document.createElement("button");button.type="button";button.textContent=label;button.onclick=()=>{const target=host.querySelector(selector);if(!target?.isConnected||!host.closest("dialog")?.open)return;target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true})};nav.append(button)}
  host.querySelector(".chart-banner").after(nav);
 }
 function renderVitals(host,history){
