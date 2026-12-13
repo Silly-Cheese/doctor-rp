@@ -184,6 +184,8 @@ export function renderDepartment(key,ctx){
  const priorValues=priorForm?Object.fromEntries(new FormData(priorForm).entries()):null;
  const priorView=target.querySelector('[data-n4-panel].n4-selected')?.dataset.n4Panel||"queue";
  const priorSearch=target.querySelector("[data-n4-search]")?.value||"";
+ const priorStatus=target.querySelector("[data-polaris-n4-status]")?.value||"all";
+ let page=Number(target.querySelector("[data-polaris-n4-page]")?.dataset.polarisN4Page)||1;
  const focused=target.contains(document.activeElement)?document.activeElement:null;
  const focusDetails=focused?{
   name:focused.getAttribute("name"),search:focused.matches("[data-n4-search]"),
@@ -192,14 +194,17 @@ export function renderDepartment(key,ctx){
  }:null;
  target.innerHTML=markup;
  const list=target.querySelector("[data-n4-list]");
+ const tools=document.createElement("div");tools.className="polaris-queue-controls";tools.innerHTML=`<label>Status<select data-polaris-n4-status><option value="all">All statuses</option>${model.statuses.map(s=>`<option value="${esc(s)}">${esc(s.replaceAll("-"," "))}</option>`).join("")}</select></label><div class="pq-pages"><button type="button" class="secondary-button compact" data-polaris-n4-prev>Previous</button><span data-polaris-n4-page="1" aria-live="polite"></span><button type="button" class="secondary-button compact" data-polaris-n4-next>Next</button></div>`;
+ list.before(tools);tools.querySelector("select").value=priorStatus;
  const renderList=()=>{
-  const term=target.querySelector("[data-n4-search]").value,visible=departmentVisibility(key,records,term);
-  list.innerHTML=visible.length?visible.slice(0,150).map(x=>{
+  const term=target.querySelector("[data-n4-search]").value,status=tools.querySelector("select").value,visible=departmentVisibility(key,records,term).filter(x=>status==="all"||x.status===status);
+  const pages=Math.max(1,Math.ceil(visible.length/25));page=Math.max(1,Math.min(pages,page));const count=tools.querySelector("[data-polaris-n4-page]");count.dataset.polarisN4Page=page;count.textContent=visible.length+" matches · Page "+page+" of "+pages;tools.querySelector("[data-polaris-n4-prev]").disabled=page===1;tools.querySelector("[data-polaris-n4-next]").disabled=page===pages;
+  list.innerHTML=visible.length?visible.slice((page-1)*25,page*25).map(x=>{
    const [title,sub,detail]=describe(key,x);
    return '<article class="n4-record"><div class="n4-record-main"><h4>'+esc(title)+'</h4><p>'+esc(sub)+' · '+esc(detail)+'</p><small>Created '+esc(time(x.createdAt))+'</small></div>'+(mayUpdateDepartment(ctx.profile?.role,key)?statusFields(key,x):'<span class="n4-role">'+esc(x.status)+'</span>')+'</article>';
   }).join(""):'<p class="n4-empty">No matching records. Create the first one using New record.</p>';
  };
- target.querySelector("[data-n4-search]").addEventListener("input",renderList);renderList();
+ target.querySelector("[data-n4-search]").addEventListener("input",()=>{page=1;renderList()});tools.querySelector("select").onchange=()=>{page=1;renderList()};tools.querySelector("[data-polaris-n4-prev]").onclick=()=>{page--;renderList()};tools.querySelector("[data-polaris-n4-next]").onclick=()=>{page++;renderList()};renderList();
  target.querySelectorAll("[data-n4-panel]").forEach(button=>button.onclick=()=>{
   const view=button.dataset.n4Panel;
   target.querySelectorAll("[data-n4-view]").forEach(node=>node.hidden=node.dataset.n4View!==view);
