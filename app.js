@@ -1,3 +1,4 @@
+import {mountEhrNavigation} from "./polaris-ehr.js";
 import {registryModel} from "./polaris-patient-registry.mjs";
 import {renderInsuranceDesk,resetInsuranceDesk} from "./northstar-insurance-desk.js";
 import {insuranceFields,readInsurance,mountPatientInsurance} from "./northstar-patient-insurance.js";
@@ -983,6 +984,7 @@ function renderPatientChart(patientId) {
     <section class="chart-section history-section" id="nmcPatientQuality"></section>
     <section class="chart-section history-section" id="nmcRecordWorkspace"></section>
     <section class="chart-section history-section" id="nmcAttachmentVault"></section>`;
+  mountEhrNavigation(els.patientChartBody,encounters,patientId);
   renderRecordWorkspace({db,patientId,encounters,canEdit:canRegisterPatients() && (currentStaff?.role === "administrator" || currentStaff?.permissions?.editPatients !== false),onNotice:showToast});
   renderPatientRecordQuality({db,patient,patients,encounters,canFlag:canRegisterPatients(),canResolve:currentStaff?.role === "administrator",onNotice:showToast});
   mountPatientInsurance({host:document.getElementById("nmcPatientInsurance"),patient,canEdit:canRegisterPatients()&&(currentStaff?.role==="administrator"||currentStaff?.permissions?.editPatients!==false),onSave:async insurance=>{

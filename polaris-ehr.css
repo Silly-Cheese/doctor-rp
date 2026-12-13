@@ -1,0 +1,13 @@
+@media screen{
+#patientChartBody .polaris-ehr-nav{display:flex;gap:6px;flex-wrap:wrap;padding:12px;background:#edf3f7;border:1px solid #d4dee7;border-radius:9px;margin:12px 0}
+.polaris-ehr-nav button{border:1px solid #bacbd5;border-radius:6px;background:white;color:#203548;padding:9px 12px;font:600 12px system-ui;cursor:pointer}
+.polaris-ehr-nav button:hover{background:#dcebec}
+.polaris-vitals{margin:16px 0}.polaris-vitals label{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#506578;font-size:13px}.polaris-vitals select{width:auto;max-width:100%}
+.polaris-vital-graph{background:white;border:1px solid #d4dee7;border-radius:8px;padding:12px;margin:12px 0;color:#506578}.polaris-vital-graph svg{width:100%;height:auto;max-height:260px}
+.polaris-vital-table{overflow-x:auto;margin:12px 0}.polaris-vital-table table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}.polaris-vital-table :is(th,td){padding:10px;border-bottom:1px solid #d4dee7;text-align:left}.polaris-vital-table th{background:#edf3f7;color:#40576a}
+.polaris-note-template{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px}.polaris-note-template button{min-height:44px}
+#nmcRecordEditor textarea{min-height:230px;line-height:1.65}
+#patientChartBody .polaris-ehr-nav button:focus-visible{outline:2px solid #176c72;outline-offset:2px}
+@media(max-width:640px){.polaris-note-template{grid-template-columns:1fr}.polaris-ehr-nav button{flex:1}.polaris-vital-graph{padding:6px}}
+}
+@media print{.polaris-ehr-nav,.polaris-note-template{display:none!important}}

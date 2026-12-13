@@ -1,3 +1,4 @@
+import {NOTE_TEMPLATES,noteTemplate} from "./polaris-ehr-model.mjs";
 // Northstar structured medical-record repository. Fictional RP text metadata only.
 // Stored under the established patient master record; no duplicate patient collection.
 import { collection, doc, setDoc, getDocs, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
@@ -21,16 +22,25 @@ export function renderRecordWorkspace({db,patientId,encounters,canEdit,onNotice}
   const editor=host.querySelector("#nmcRecordEditor");
   let amendmentParent=null;
   if (canEdit) {
-    host.querySelector("#nmcNewRecord").addEventListener("click",()=>{amendmentParent=null;editor.classList.toggle("hidden");});
+    host.querySelector("#nmcNewRecord").addEventListener("click",()=>{if(editor.classList.contains("hidden")){amendmentParent=null;editor.querySelector("form").reset();editor.classList.remove("hidden");}else if(window.confirm("Close the editor and discard unsaved changes?")){amendmentParent=null;editor.querySelector("form").reset();editor.classList.add("hidden");}});
     editor.innerHTML=`<form id="nmcRecordForm">
       <div class="nmc-record-fields"><label>Category<select name="category" required>${CATEGORIES.map(c=>`<option>${esc(c)}</option>`).join("")}</select></label>
       <label>Encounter<select name="encounterId"><option value="">Longitudinal / not encounter-specific</option>${options}</select></label></div>
-      <label>Record title<input name="title" required maxlength="140" placeholder="e.g. Visit summary"></label>
+      <div class="polaris-note-template"><label>Documentation template<select id="polarisNoteTemplate"><option value="">Free text</option>${Object.entries(NOTE_TEMPLATES).map(([key,t])=>`<option value="${key}">${esc(t.title)}</option>`).join("")}</select></label><button type="button" class="secondary-button" id="polarisApplyTemplate">Apply template</button></div><label>Record title<input name="title" required maxlength="140" placeholder="e.g. Visit summary"></label>
       <label>Document / clinical narrative<textarea name="body" required minlength="3" maxlength="12000" rows="5" placeholder="Enter fictional RP document text"></textarea></label>
       <div class="nmc-record-actions"><button type="button" class="secondary-button" id="nmcCancelRecord">Cancel</button><button type="submit" class="primary-button">Save record</button></div>
       <p class="muted">Records are archived instead of deleted. Do not enter real patient information in this RP system.</p>
     </form>`;
 
+    editor.querySelector("#polarisApplyTemplate").addEventListener("click",()=>{
+      const template=noteTemplate(editor.querySelector("#polarisNoteTemplate").value);
+      if(!template)return;
+      if(amendmentParent){onNotice?.("Templates are for new documents, not amendments.");return;}
+      const form=editor.querySelector("form"),body=form.elements.body;
+      if((body.value.trim()||form.elements.title.value.trim())&&!window.confirm("Replace the current unsaved title and narrative with this template?"))return;
+      form.elements.category.value=editor.querySelector("#polarisNoteTemplate").value==="discharge"?"Discharge":"Clinical note";
+      form.elements.title.value=template.title;body.value=template.body;body.focus();
+    });
     const summaryButton=document.createElement("button");
     summaryButton.type="button";summaryButton.className="secondary-button";summaryButton.textContent="Draft visit summary";
     host.querySelector(".nmc-record-header").append(summaryButton);
@@ -55,7 +65,7 @@ export function renderRecordWorkspace({db,patientId,encounters,canEdit,onNotice}
       editor.classList.remove("hidden");
       editor.scrollIntoView({behavior:"smooth",block:"nearest"});
     });
-    editor.querySelector("#nmcCancelRecord").addEventListener("click",()=>{amendmentParent=null;editor.classList.add("hidden");});
+    editor.querySelector("#nmcCancelRecord").addEventListener("click",()=>{if(!window.confirm("Discard unsaved document changes?"))return;amendmentParent=null;editor.querySelector("form").reset();editor.classList.add("hidden");});
     editor.querySelector("form").addEventListener("submit",async event=>{
       event.preventDefault();
       const form=event.currentTarget; const data=new FormData(form);const submit=form.querySelector('[type="submit"]');
@@ -82,7 +92,7 @@ export function renderRecordWorkspace({db,patientId,encounters,canEdit,onNotice}
     const term=host.querySelector("#nmcRecordSearch").value.trim().toLowerCase();
     const matches=docs.filter(d=>(!category||d.category===category)&&(!term||`${d.title} ${d.body}`.toLowerCase().includes(term)));
     list.innerHTML=matches.length?matches.map(d=>`<article class="nmc-record-item${d.status==="archived"?" is-archived":""}">
-      <div class="nmc-record-item-head"><div><strong>${esc(d.title)}</strong><p>${esc(d.category)} · ${d.encounterId?"Linked encounter":"Longitudinal"} · ${esc(dateLabel(d.createdAt))}</p></div><span class="nmc-record-tag">${esc(d.status==="archived"?"Archived":"Active")}</span></div>
+      <div class="nmc-record-item-head"><div><strong>${esc(d.title)}</strong><p>${esc(d.category)} · ${d.encounterId?"Linked encounter":"Longitudinal"} · ${esc(dateLabel(d.createdAt))} · Version ${esc(d.version||1)}${d.amendsId?" · Amendment":""}</p></div><span class="nmc-record-tag">${esc(d.status==="archived"?"Archived":"Active")}</span></div>
       <details><summary>View document</summary><p class="nmc-record-body">${esc(d.body)}</p></details>
       ${canEdit&&d.status!=="archived"?`<button type="button" class="text-button" data-archive-record="${esc(d.id)}">Archive record</button>`:""}
       </article>`).join(""):'<div class="chart-empty"><p>No documents match this selection.</p></div>';
