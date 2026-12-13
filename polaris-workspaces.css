@@ -1,0 +1,20 @@
+/* Polaris G3: workspace launcher, isolated from existing navigation layout. */
+.polaris-launch{display:inline-flex;align-items:center;gap:8px;border:1px solid #aebfcd;background:#fff;color:#203b50;border-radius:7px;padding:8px 12px;min-height:36px;font:600 13px system-ui,sans-serif;cursor:pointer}
+.polaris-launch kbd{font:11px system-ui,sans-serif;color:#506578;border:1px solid #d3dce4;border-radius:4px;padding:2px 5px}
+.polaris-command{width:min(580px,calc(100% - 24px));max-height:80dvh;padding:0;border:1px solid #c7d4df;border-radius:12px;background:#fff;color:#203548;box-shadow:0 20px 65px #142c4450;font:14px/1.5 system-ui,sans-serif}
+.polaris-command::backdrop{background:#12263b80}
+.polaris-command header{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid #d7e1e8;gap:12px}
+.polaris-command h2{font:650 19px/1.3 system-ui,sans-serif;margin:0;color:#142c44}
+.polaris-command p{margin:0;color:#506578}
+.polaris-command .polaris-close{background:white;color:#203548;border:1px solid #c7d4df;border-radius:6px;padding:7px 10px;cursor:pointer}
+.polaris-command label{display:block;padding:14px 20px 8px;font-weight:600}
+.polaris-command input{display:block;width:calc(100% - 40px);min-height:42px;margin:0 20px 12px;padding:10px 12px;border:1px solid #aebfcd;border-radius:7px;background:white;color:#203548;font:inherit;box-sizing:border-box}
+.polaris-command-results{max-height:45dvh;overflow:auto;padding:0 12px 12px}
+.polaris-command-results h3{font:650 11px system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#506578;margin:14px 8px 6px}
+.polaris-command-results button{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;background:#fff;color:#203548;border:1px solid transparent;border-radius:7px;padding:11px 10px;cursor:pointer;font:600 13px system-ui,sans-serif;gap:8px}
+.polaris-command-results button:hover,.polaris-command-results button:focus-visible{background:#edf3f7;border-color:#c4d5e1}
+.polaris-command-results p{padding:12px}
+.polaris-command :focus-visible,.polaris-launch:focus-visible{outline:2px solid #176c72;outline-offset:2px}
+.polaris-command footer{border-top:1px solid #d7e1e8;padding:10px 20px;font-size:12px;color:#506578}
+@media(max-width:640px){.polaris-launch kbd{display:none}.polaris-launch{padding:7px 9px}.polaris-command header{padding:14px}.polaris-command-results{max-height:48dvh}}
+@media print{.polaris-launch,.polaris-command{display:none!important}}
