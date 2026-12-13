@@ -26,6 +26,8 @@ jobs:
         run: node --test tests/polaris-ehr.test.mjs
       - name: Polaris census tests
         run: node --test tests/polaris-census.test.mjs
+      - name: Polaris order queue tests
+        run: node --test tests/polaris-orders.test.mjs
       - name: Verify index assets exist
         run: |
           node - <<'NODE'
