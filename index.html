@@ -37,6 +37,7 @@
   <link rel="stylesheet" href="northstar-professional.css?v=5.4.0">
   <link rel="stylesheet" href="polaris-visual.css?v=2.0.0">
   <link rel="stylesheet" href="./polaris-workspaces.css?v=3.0.0">
+  <link rel="stylesheet" href="polaris-patients.css?v=4.0.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -169,7 +170,7 @@
           <section id="insuranceSection" class="content-section hidden"></section>
           <section id="patientsSection" class="content-section hidden">
             <div class="section-heading">
-              <div><p class="eyebrow">Master Patient Index</p><h3>Patient Search</h3><p>Search Northstar patient records by name or medical record number.</p></div>
+              <div><p class="eyebrow">Master Patient Index</p><h3>Patient Registry</h3><p>Find existing records, review patient charts and coordinate reception.</p></div>
               <div class="nmc-reception-heading-actions"><button id="nmcReceptionToggle" class="secondary-button registration-action" type="button" aria-expanded="false" aria-controls="nmcReceptionDesk">Reception Check-In</button><button id="newPatientButton" class="primary-button registration-action" type="button">Register Patient</button></div>
             </div>
             <section id="nmcReceptionDesk" class="nmc-reception-desk hidden" aria-label="Reception check-in">
@@ -186,7 +187,7 @@
             <div class="nmc-registry-summary" id="patientRegistrySummary" aria-live="polite"></div>
             <div class="nmc-registry-tools">
               <label class="search-bar nmc-registry-search"><span aria-hidden="true">⌕</span><input id="patientSearchInput" type="search" placeholder="Search name, MRN, phone, or date of birth" aria-label="Search patient records" autocomplete="off"></label>
-              <label class="nmc-registry-field"><span>Status</span><select id="patientStatusFilter"><option value="all">All patients</option><option value="active">Active encounters</option><option value="waiting">Waiting / triage</option><option value="admitted">Admitted</option><option value="inactive">No active encounter</option><option value="identity">Identity pending</option></select></label>
+              <label class="nmc-registry-field"><span>Status</span><select id="patientStatusFilter"><option value="all">All patients</option><option value="active">Active encounters</option><option value="waiting">Waiting / triage</option><option value="admitted">Admitted</option><option value="inactive">No active encounter</option><option value="identity">Identity pending</option><option value="deceased">Deceased</option><option value="locked">Profile locked</option></select></label>
               <label class="nmc-registry-field"><span>Sort by</span><select id="patientSortBy"><option value="recent">Most recent</option><option value="name">Name A–Z</option><option value="mrn">Medical record number</option></select></label>
             </div>
             <div class="nmc-integrity-toolbar"><button type="button" class="secondary-button" id="nmcIntegrityToggle" hidden>Record Integrity Scanner</button></div>
@@ -194,8 +195,8 @@
               <div class="nmc-reception-title"><div><p class="eyebrow">Administrator Diagnostics</p><h4>Hospital record integrity</h4><p>Read-only scan for missing patient links, duplicate MRNs and encounter mismatches.</p></div><button id="nmcRunIntegrity" class="primary-button" type="button">Run scan</button></div>
               <div id="nmcIntegrityOutput" aria-live="polite"><p class="muted">No scan has been run in this session. Existing data will not be changed.</p></div>
             </section>
-            <div class="nmc-registry-count" id="patientRegistryCount" aria-live="polite"></div>
-            <div id="patientResults"></div>
+            <div class="polaris-registry-toolbar"><div class="nmc-registry-count" id="patientRegistryCount" aria-live="polite"></div><button type="button" class="secondary-button compact" id="polarisPatientClear">Clear filters</button><label>Rows per page <select id="polarisPatientPageSize"><option>25</option><option>50</option><option>100</option></select></label></div>
+            <div id="patientResults"></div><nav class="polaris-registry-pagination" aria-label="Patient registry pages"><button type="button" class="secondary-button compact" id="polarisPatientPrev" disabled>Previous</button><span id="polarisPatientPage" aria-live="polite">Page 1 of 1</span><button type="button" class="secondary-button compact" id="polarisPatientNext" disabled>Next</button></nav>
           </section>
 
           <section id="waitingSection" class="content-section hidden">
@@ -308,7 +309,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="northstar-startup-health.js?v=audit3"></script>
-  <script type="module" src="app.js?v=northstar-waiver-grace-1"></script>
+  <script type="module" src="app.js?v=polaris-4.0.0"></script>
   <script type="module" src="clinical.js?v=orders-billing-v2"></script>
   <script type="module" src="clinical-bridge.js?v=unified-medications-20261107"></script>
   <script type="module" src="northstar-siu.js?v=3"></script>
