@@ -22,6 +22,8 @@ jobs:
         run: node --test tests/polaris-cache.test.mjs
       - name: Polaris patient registry tests
         run: node --test tests/polaris-patients.test.mjs
+      - name: Polaris EHR tests
+        run: node --test tests/polaris-ehr.test.mjs
       - name: Verify index assets exist
         run: |
           node - <<'NODE'
