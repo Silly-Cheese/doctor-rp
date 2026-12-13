@@ -1,3 +1,4 @@
+import {census} from "./polaris-census.mjs";
 import {mountEhrNavigation} from "./polaris-ehr.js";
 import {registryModel} from "./polaris-patient-registry.mjs";
 import {renderInsuranceDesk,resetInsuranceDesk} from "./northstar-insurance-desk.js";
@@ -605,6 +606,8 @@ function stopClinicalListeners() {
   registryPage=1;
   els.patientSearchInput.value="";
   els.patientResults.replaceChildren();
+  for(const prefix of ["polarisWaiting","polarisActive"]){document.getElementById(prefix+"Search").value="";document.getElementById(prefix+"Filter").value="all";document.getElementById(prefix+"Sort").value="priority";}
+  els.waitingRoomList.replaceChildren();els.activeEncounterList.replaceChildren();els.patientChartDialog.close();els.patientChartBody.replaceChildren();selectedPatientId=null;
   resetInsuranceDesk();document.querySelector("#insuranceSection")?.replaceChildren();
 }
 
@@ -677,24 +680,20 @@ function patientRow(patient) {
     </button>`;
 }
 
-function renderWaitingRoom() {
-  if (!els.waitingRoomList) return;
-  const waiting = encounters.filter((encounter) => encounterIsActive(encounter) && ["waiting", "triage"].includes(encounter.status));
-  if (!waiting.length) {
-    els.waitingRoomList.innerHTML = emptyPanel("Waiting room is clear", "No patients are currently awaiting triage or room assignment.");
-    return;
-  }
-  els.waitingRoomList.innerHTML = `<div class="encounter-grid">${waiting.map(encounterCard).join("")}</div>`;
+function renderCensus(waiting){
+ const prefix=waiting?"polarisWaiting":"polarisActive";
+ const target=waiting?els.waitingRoomList:els.activeEncounterList;
+ if(!target)return;
+ const model=census(encounters,patients,{waiting,term:document.getElementById(prefix+"Search").value,filter:document.getElementById(prefix+"Filter").value,sort:document.getElementById(prefix+"Sort").value});
+ document.getElementById(prefix+"Summary").innerHTML=[["Open visits",model.summary.total],["Critical / ESI 1–2",model.summary.critical],["Provider unassigned",model.summary.unassigned],["Ready for discharge",model.summary.ready]].map(([label,n])=>`<div><strong>${n}</strong><span>${label}</span></div>`).join("");
+ document.getElementById(prefix+"Count").textContent=model.rows.length+" matching encounters";
+ target.innerHTML=model.rows.length?`<div class="encounter-grid">${model.rows.map(encounterCard).join("")}</div>`:emptyPanel("No matching encounters","Change the filters or check back when encounters are available.");
 }
-
-function renderActiveEncounters() {
-  if (!els.activeEncounterList) return;
-  const active = encounters.filter(encounterIsActive);
-  if (!active.length) {
-    els.activeEncounterList.innerHTML = emptyPanel("No active encounters", "No patient visits are currently open.");
-    return;
-  }
-  els.activeEncounterList.innerHTML = `<div class="encounter-grid">${active.map(encounterCard).join("")}</div>`;
+function renderWaitingRoom(){renderCensus(true)}
+function renderActiveEncounters(){renderCensus(false)}
+for(const [prefix,waiting] of [["polarisWaiting",true],["polarisActive",false]]){
+ for(const [suffix,event] of [["Search","input"],["Filter","change"],["Sort","change"]])document.getElementById(prefix+suffix).addEventListener(event,()=>renderCensus(waiting));
+ document.getElementById(prefix+"Reset").addEventListener("click",()=>{document.getElementById(prefix+"Search").value="";document.getElementById(prefix+"Filter").value="all";document.getElementById(prefix+"Sort").value="priority";renderCensus(waiting)});
 }
 
 function encounterRow(encounter, compact = false) {

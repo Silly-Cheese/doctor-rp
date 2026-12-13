@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="./polaris-workspaces.css?v=3.0.0">
   <link rel="stylesheet" href="polaris-patients.css?v=4.0.0">
   <link rel="stylesheet" href="polaris-ehr.css?v=5.0.0">
+  <link rel="stylesheet" href="polaris-census.css?v=6.0.0">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -202,12 +203,12 @@
 
           <section id="waitingSection" class="content-section hidden">
             <div class="section-heading"><div><p class="eyebrow">Emergency Department</p><h3>Waiting Room</h3><p>Patients awaiting triage or room assignment.</p></div></div>
-            <div id="waitingRoomList"></div>
+            <div class="polaris-census-summary" id="polarisWaitingSummary" aria-label="Census summary"></div><div class="polaris-census-tools"><label>Search encounters<input type="search" id="polarisWaitingSearch" autocomplete="off" placeholder="Patient, MRN, room or provider"></label><label>Filter<select id="polarisWaitingFilter"><option value="all">All statuses</option><option value="critical">Critical / ESI 1–2</option><option value="unassigned">Provider unassigned</option><option value="waiting">Waiting</option><option value="triage">Triage complete</option></select></label><label>Sort<select id="polarisWaitingSort"><option value="priority">Recorded priority</option><option value="oldest">Oldest arrival</option><option value="newest">Newest arrival</option></select></label><button type="button" class="secondary-button" id="polarisWaitingReset">Reset</button></div><p class="muted polaris-census-count" id="polarisWaitingCount" aria-live="polite"></p><div id="waitingRoomList"></div>
           </section>
 
           <section id="encountersSection" class="content-section hidden">
             <div class="section-heading"><div><p class="eyebrow">Current Census</p><h3>Active Encounters</h3><p>Open visits across the department.</p></div></div>
-            <div id="activeEncounterList"></div>
+            <div class="polaris-census-summary" id="polarisActiveSummary" aria-label="Census summary"></div><div class="polaris-census-tools"><label>Search encounters<input type="search" id="polarisActiveSearch" autocomplete="off" placeholder="Patient, MRN, room or provider"></label><label>Filter<select id="polarisActiveFilter"><option value="all">All statuses</option><option value="critical">Critical / ESI 1–2</option><option value="unassigned">Provider unassigned</option><option value="waiting">Waiting</option><option value="triage">Triage complete</option><option value="roomed">Roomed</option><option value="treatment">In treatment</option><option value="awaiting-results">Awaiting results</option><option value="ready-discharge">Ready for discharge</option></select></label><label>Sort<select id="polarisActiveSort"><option value="priority">Recorded priority</option><option value="oldest">Oldest arrival</option><option value="newest">Newest arrival</option></select></label><button type="button" class="secondary-button" id="polarisActiveReset">Reset</button></div><p class="muted polaris-census-count" id="polarisActiveCount" aria-live="polite"></p><div id="activeEncounterList"></div>
           </section>
 
           <section id="ordersSection" class="content-section hidden">
@@ -310,7 +311,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="northstar-startup-health.js?v=audit3"></script>
-  <script type="module" src="app.js?v=polaris-5.0.0"></script>
+  <script type="module" src="app.js?v=polaris-6.0.0"></script>
   <script type="module" src="clinical.js?v=orders-billing-v2"></script>
   <script type="module" src="clinical-bridge.js?v=unified-medications-20261107"></script>
   <script type="module" src="northstar-siu.js?v=3"></script>
