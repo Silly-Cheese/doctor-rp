@@ -218,12 +218,24 @@ function medState(order) {
   if (delta < -60_000) return "overdue"; if (delta <= 15 * 60_000) return "due"; if (delta <= 45 * 60_000) return "due-soon"; return "scheduled";
 }
 
+let marSearch="",marFilter="all",marPage=1;
 function renderMar() {
   const target = document.querySelector("#nmcMarAdministration"); if (!target || !state.profile) return;
   const meds = medicationOrders();
+  const focused=target.querySelector("#polarisMarSearch")===document.activeElement;
+  const cursor=focused?document.activeElement.selectionStart:null;
+  const matches=meds.filter(m=>(marFilter==="all"||medState(m)===marFilter)&&[m.name,m.patientName,m.mrn,patientById(m.patientId)?.displayName].join(" ").toLowerCase().includes(marSearch.toLowerCase().trim()));
+  const pages=Math.max(1,Math.ceil(matches.length/25));marPage=Math.max(1,Math.min(pages,marPage));
+  const rows=matches.slice((marPage-1)*25,marPage*25);
   target.innerHTML = `<div class="section-heading"><div><p class="eyebrow">Medication Administration Record</p><h3>MAR</h3><p>Scheduled, due, overdue, held, refused, and completed medication orders.</p></div></div>
     <div class="mar-metrics"><article><span>Overdue</span><strong>${meds.filter(m => medState(m) === "overdue").length}</strong></article><article><span>Due</span><strong>${meds.filter(m => medState(m) === "due").length}</strong></article><article><span>Due Soon</span><strong>${meds.filter(m => medState(m) === "due-soon").length}</strong></article><article><span>Completed</span><strong>${meds.filter(m => medState(m) === "given").length}</strong></article></div>
-    <div class="platform-panel">${meds.length ? `<div class="mar-list">${meds.map(marRow).join("")}</div>` : '<div class="platform-empty"><strong>No medication orders</strong><p>Medication orders will appear here after a provider signs them.</p></div>'}</div>`;
+    <div class="polaris-queue-controls"><label>Search medications<input type="search" id="polarisMarSearch" autocomplete="off" placeholder="Medication, patient or MRN" value="${safe(marSearch)}"></label><label>Status<select id="polarisMarFilter">${["all","overdue","due","due-soon","scheduled","given","held","refused"].map(x=>`<option value="${x}" ${marFilter===x?"selected":""}>${safe(label(x))}</option>`).join("")}</select></label><div class="pq-pages"><button type="button" class="secondary-button compact" id="polarisMarPrev" ${marPage===1?"disabled":""}>Previous</button><span>${matches.length} matches · Page ${marPage} of ${pages}</span><button type="button" class="secondary-button compact" id="polarisMarNext" ${marPage===pages?"disabled":""}>Next</button></div></div><div class="platform-panel">${rows.length ? `<div class="mar-list">${rows.map(marRow).join("")}</div>` : '<div class="platform-empty"><strong>No matching medication orders</strong><p>Change the filters or check for newly signed orders.</p></div>'}</div>`;
+  const search=target.querySelector("#polarisMarSearch");
+  search.oninput=()=>{marSearch=search.value;marPage=1;renderMar()};
+  target.querySelector("#polarisMarFilter").onchange=e=>{marFilter=e.target.value;marPage=1;renderMar()};
+  target.querySelector("#polarisMarPrev").onclick=()=>{marPage--;renderMar()};
+  target.querySelector("#polarisMarNext").onclick=()=>{marPage++;renderMar()};
+  if(focused){search.focus();if(cursor!==null)search.setSelectionRange(cursor,cursor)}
 }
 
 function marRow(order) {
@@ -496,7 +508,7 @@ function bindEvents() {
 }
 
 function scheduleRender(){if(state.renderQueued)return;state.renderQueued=true;requestAnimationFrame(()=>{state.renderQueued=false;const mar=document.querySelector("#northstarMarSection");if(mar&&!mar.classList.contains("hidden"))renderMar();if(document.querySelector("#patientChartDialog")?.open)enhanceChart();});}
-function stopListeners(){state.unsubscribers.forEach(u=>{try{u();}catch(_){}});state.unsubscribers=[];state.profile=null;state.medicationTab="mar";state.pharmacyAccess=null;state.pharmacyCanRequest=null;syncMedicationTabs();}
+function stopListeners(){state.unsubscribers.forEach(u=>{try{u();}catch(_){}});state.unsubscribers=[];state.profile=null;state.medicationTab="mar";marSearch="";marFilter="all";marPage=1;state.pharmacyAccess=null;state.pharmacyCanRequest=null;syncMedicationTabs();}
 function bindCollection(name,key){const u=onSnapshot(collection(db,name),s=>{state[key]=s.docs.map(d=>({id:d.id,...d.data()}));scheduleRender();},()=>{state[key]=[];scheduleRender();});state.unsubscribers.push(u);}
 async function start(user){stopListeners();if(!user)return;const p=await getDoc(doc(db,"users",user.uid));if(!p.exists())return;state.profile={id:p.id,...p.data()};if(state.profile.status!=="active")return;[["patients","patients"],["encounters","encounters"],["orders","orders"],["results","results"],["clinicalNotes","notes"],["noteAddenda","addenda"],["observations","observations"],["medicationAdministrations","administrations"],["tasks","tasks"]].forEach(([n,k])=>bindCollection(n,k));scheduleRender();}
 
