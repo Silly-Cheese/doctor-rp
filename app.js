@@ -1,3 +1,4 @@
+import {registryModel} from "./polaris-patient-registry.mjs";
 import {renderInsuranceDesk,resetInsuranceDesk} from "./northstar-insurance-desk.js";
 import {insuranceFields,readInsurance,mountPatientInsurance} from "./northstar-patient-insurance.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
@@ -600,6 +601,9 @@ function stopClinicalListeners() {
   unsubscribeEncounters = null;
   patients = [];
   encounters = [];
+  registryPage=1;
+  els.patientSearchInput.value="";
+  els.patientResults.replaceChildren();
   resetInsuranceDesk();document.querySelector("#insuranceSection")?.replaceChildren();
 }
 
@@ -642,45 +646,21 @@ function renderDashboard() {
   els.dashboardPatients.innerHTML = `<div class="clinical-list">${active.slice(0, 7).map((encounter) => encounterRow(encounter, true)).join("")}</div>`;
 }
 
+let registryPage=1;
 function renderPatientSearch() {
   if (!els.patientResults) return;
   document.querySelector("#nmcIntegrityToggle").hidden = currentStaff?.role !== "administrator";
-  const term = (els.patientSearchInput?.value || "").trim().toLowerCase();
-  const filter = document.querySelector("#patientStatusFilter")?.value || "all";
-  const sort = document.querySelector("#patientSortBy")?.value || "recent";
-  const activeCount = patients.filter(patient => Boolean(activeEncounterForPatient(patient.id))).length;
-  const waitingCount = patients.filter(patient => ["waiting", "triage"].includes(activeEncounterForPatient(patient.id)?.status)).length;
-  const summary = document.querySelector("#patientRegistrySummary");
-  if (summary) summary.innerHTML = [
-    ["Total patient records", patients.length],
-    ["Active encounters", activeCount],
-    ["Waiting / triage", waitingCount]
-  ].map(([label, value]) => `<div class="nmc-registry-stat"><strong>${value}</strong><span>${label}</span></div>`).join("");
-
-  const matching = patients.filter(patient => {
-    const encounter = activeEncounterForPatient(patient.id);
-    const name = `${patient.firstName || ""} ${patient.lastName || ""} ${patient.lastName || ""}, ${patient.firstName || ""}`;
-    const haystack = `${name} ${patient.mrn || ""} ${patient.phone || ""} ${patient.dob || ""}`.toLowerCase();
-    if (term && !haystack.includes(term)) return false;
-    if (filter === "active") return Boolean(encounter);
-    if (filter === "waiting") return ["waiting", "triage"].includes(encounter?.status);
-    if (filter === "admitted") return encounter?.status === "admitted" || patient.currentStatus === "admitted";
-    if (filter === "inactive") return !encounter;
-    if (filter === "identity") return /^(john|jane)\s+doe$/i.test(name.trim()) || /unidentified|unknown/i.test(name);
-    return true;
-  }).sort((a,b) => sort === "name"
-    ? `${a.lastName || ""} ${a.firstName || ""}`.localeCompare(`${b.lastName || ""} ${b.firstName || ""}`)
-    : sort === "mrn" ? String(a.mrn || "").localeCompare(String(b.mrn || ""))
-    : (b.lastCheckInAt?.seconds || b.createdAt?.seconds || 0) - (a.lastCheckInAt?.seconds || a.createdAt?.seconds || 0));
-  const count = document.querySelector("#patientRegistryCount");
-  if (count) count.textContent = `Showing ${Math.min(matching.length, 75)} of ${matching.length} matching patients${matching.length > 75 ? " · Narrow your search to see more" : ""}`;
-  if (!patients.length) {
-    els.patientResults.innerHTML = emptyPanel("No patient records", canRegisterPatients() ? "Register the first Northstar patient to begin." : "No patient records are available.");
-  } else if (!matching.length) {
-    els.patientResults.innerHTML = emptyPanel("No matching patients", "Try a different search or status filter.");
-  } else {
-    els.patientResults.innerHTML = `<div class="panel table-panel nmc-registry-panel"><div class="patient-table">${matching.slice(0,75).map(patientRow).join("")}</div></div>`;
-  }
+  const model=registryModel(patients,encounters,{term:els.patientSearchInput?.value,filter:document.querySelector("#patientStatusFilter")?.value,sort:document.querySelector("#patientSortBy")?.value,page:registryPage,size:document.querySelector("#polarisPatientPageSize")?.value});
+  registryPage=model.page;
+  const summary=document.querySelector("#patientRegistrySummary");
+  if(summary)summary.innerHTML=[["Total patient records",model.summary.total],["Active encounters",model.summary.active],["Waiting / triage",model.summary.waiting],["Identity pending",model.summary.identity]].map(([label,value])=>`<div class="nmc-registry-stat"><strong>${value}</strong><span>${label}</span></div>`).join("");
+  document.querySelector("#patientRegistryCount").textContent=`Showing ${model.first}–${model.last} of ${model.total} matching patients`;
+  document.querySelector("#polarisPatientPage").textContent=`Page ${model.page} of ${model.pages}`;
+  document.querySelector("#polarisPatientPrev").disabled=model.page<=1;
+  document.querySelector("#polarisPatientNext").disabled=model.page>=model.pages;
+  if(!patients.length)els.patientResults.innerHTML=emptyPanel("No patient records",canRegisterPatients()?"Register the first Northstar patient to begin.":"No patient records are available.");
+  else if(!model.total)els.patientResults.innerHTML=emptyPanel("No matching patients","Try a different search or status filter.");
+  else els.patientResults.innerHTML=`<div class="panel table-panel nmc-registry-panel"><div class="patient-table">${model.rows.map(patientRow).join("")}</div></div>`;
 }
 
 function patientRow(patient) {
@@ -1419,8 +1399,12 @@ els.signOutButton.addEventListener("click", () => signOut(auth));
 els.pendingSignOut.addEventListener("click", () => signOut(auth));
 els.menuButton.addEventListener("click", () => els.sidebar.classList.toggle("open"));
 els.quickPatientSearch.addEventListener("click", () => openSection("patients"));
-els.patientSearchInput.addEventListener("input", renderPatientSearch);
-["patientStatusFilter","patientSortBy"].forEach(id => document.querySelector(`#${id}`)?.addEventListener("change", renderPatientSearch));
+function resetRegistryPage(){registryPage=1;renderPatientSearch();}
+els.patientSearchInput.addEventListener("input",resetRegistryPage);
+["patientStatusFilter","patientSortBy","polarisPatientPageSize"].forEach(id=>document.getElementById(id)?.addEventListener("change",resetRegistryPage));
+document.querySelector("#polarisPatientPrev").addEventListener("click",()=>{registryPage--;renderPatientSearch()});
+document.querySelector("#polarisPatientNext").addEventListener("click",()=>{registryPage++;renderPatientSearch()});
+document.querySelector("#polarisPatientClear").addEventListener("click",()=>{els.patientSearchInput.value="";document.querySelector("#patientStatusFilter").value="all";document.querySelector("#patientSortBy").value="recent";resetRegistryPage()});
 const insuranceRegistration=document.createElement("details");
 insuranceRegistration.innerHTML="<summary>Insurance information (optional)</summary>"+insuranceFields();
 els.patientRegistrationForm.querySelector(".modal-body").append(insuranceRegistration);

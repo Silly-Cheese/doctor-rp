@@ -20,6 +20,8 @@ jobs:
           done
       - name: Polaris cache regression tests
         run: node --test tests/polaris-cache.test.mjs
+      - name: Polaris patient registry tests
+        run: node --test tests/polaris-patients.test.mjs
       - name: Verify index assets exist
         run: |
           node - <<'NODE'

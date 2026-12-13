@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {registryModel} from "../polaris-patient-registry.mjs";
+const p=(id,extra={})=>({id,firstName:"Sample",lastName:"Patient",mrn:"NMC-"+id,...extra});
+test("all records remain reachable beyond previous 75 record cap",()=>{const data=Array.from({length:132},(_,i)=>p(String(i)));const ids=[];for(let page=1;page<=6;page++)ids.push(...registryModel(data,[],{page,size:25}).rows.map(x=>x.id));assert.equal(ids.length,132);assert.equal(new Set(ids).size,132)});
+test("identity filter uses explicit status and legacy names",()=>{const data=[p("1",{identityStatus:"unidentified"}),p("2",{firstName:"Jane",lastName:"Doe"}),p("3")];assert.equal(registryModel(data,[],{filter:"identity"}).total,2)});
+test("locked contact details not searchable",()=>{const data=[p("1",{profileLocked:true,phone:"5550001234",dob:"2000-01-01"})];assert.equal(registryModel(data,[],{term:"5550001234"}).total,0);assert.equal(registryModel(data,[],{term:"2000-01-01"}).total,0);assert.equal(registryModel(data,[],{term:"NMC-1"}).total,1)});
+test("multiple search tokens and accents",()=>{assert.equal(registryModel([p("1",{firstName:"José",lastName:"García"})],[],{term:"garcia jose"}).total,1)});
+test("page clamps when results change, active count ignores closed visits",()=>{const result=registryModel([p("1"),p("2")],[{patientId:"1",status:"waiting"},{patientId:"2",status:"discharged"}],{page:99,filter:"active"});assert.equal(result.page,1);assert.equal(result.total,1);assert.equal(result.summary.waiting,1)});
+test("sorting is deterministic and inputs unchanged",()=>{const data=[p("10"),p("2")];assert.deepEqual(registryModel(data,[],{sort:"mrn"}).rows.map(x=>x.id),["2","10"]);assert.equal(data[0].id,"10")});
