@@ -9,6 +9,7 @@ const {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp}=require
  try{
   await env.withSecurityRulesDisabled(async ctx=>{
    const db=ctx.firestore();
+   await setDoc(doc(db,"system","setup"),{initializedBy:"billingadmin"});
    await setDoc(doc(db,"users","billingadmin"),{uid:"billingadmin",role:"administrator",status:"active",permissions:{}});
    await setDoc(doc(db,"users","billingdoctor"),{uid:"billingdoctor",role:"physician",status:"active",permissions:{providerActions:true}});
    await setDoc(doc(db,"users","billingstaff"),{uid:"billingstaff",role:"staff",status:"active",permissions:{}});
@@ -32,7 +33,8 @@ const {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp}=require
    createdBy:"billingdoctor",updatedBy:"billingdoctor",
    createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"discharge",simulated:true
   };
-  await assertSucceeds(setDoc(doc(doctor,"billingAccounts","billingencounter"),account));
+  await assertFails(setDoc(doc(doctor,"billingAccounts","billingencounter"),account));
+  await assertSucceeds(setDoc(doc(admin,"billingAccounts","billingencounter"),{...account,createdBy:"billingadmin",updatedBy:"billingadmin"}));
   await assertSucceeds(getDoc(doc(clerk,"billingAccounts","billingencounter")));
   await assertFails(getDoc(doc(staff,"billingAccounts","billingencounter")));
   await assertFails(deleteDoc(doc(admin,"billingAccounts","billingencounter")));

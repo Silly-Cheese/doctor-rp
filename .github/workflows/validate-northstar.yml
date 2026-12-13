@@ -18,6 +18,8 @@ jobs:
           find . -type f -name '*.js' -not -path './node_modules/*' -print0 | while IFS= read -r -d '' file; do
             node --check "$file"
           done
+      - name: Polaris cache regression tests
+        run: node --test tests/polaris-cache.test.mjs
       - name: Verify index assets exist
         run: |
           node - <<'NODE'
