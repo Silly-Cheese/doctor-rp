@@ -1,63 +1,43 @@
-const CACHE="northstar-shell-v28";
+const CACHE="northstar-shell-v29";
 const SHELL=["./","./index.html","./favicon.svg","./manifest.webmanifest"];
+const scope=new URL(self.registration.scope);
+const index=new URL("index.html",scope).href;
+const unavailable=()=>new Response("Northstar is unavailable offline. Reconnect and reload.",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store"}});
 self.addEventListener("install",event=>{
-  event.waitUntil(
-    caches.open(CACHE)
-      .then(cache=>cache.addAll(SHELL))
-      .then(()=>self.skipWaiting())
-  );
+  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
 });
 self.addEventListener("activate",event=>{
-  event.waitUntil(
-    caches.keys()
-      .then(keys=>Promise.all(keys.filter(key=>key.startsWith('northstar-shell-')&&key!==CACHE).map(key=>caches.delete(key))))
-      .then(()=>self.clients.claim())
-  );
+  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith("northstar-shell-")&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
 });
+async function networkFirst(request,key,allowFallback=true){
+  try {
+    const response=await fetch(request,{cache:"no-store"});
+    if(response.ok&&response.type==="basic"){
+      try { const cache=await caches.open(CACHE); await cache.put(key,response.clone()); } catch { /* Cache failure must not block a live response. */ }
+    }
+    return response;
+  } catch {
+    if(allowFallback){
+      try { const cache=await caches.open(CACHE); const cached=await cache.match(key); if(cached)return cached; } catch {}
+    }
+    return unavailable();
+  }
+}
 self.addEventListener("fetch",event=>{
-  if(event.request.method!=="GET")return;
-  const url=new URL(event.request.url);
-  if(url.origin!==location.origin)return;
-
-  if(event.request.mode==="navigate"){
-    // Verification is a separate online-only portal, never cache it as the staff shell.
-    if(url.pathname.endsWith("/verify.html")){event.respondWith(fetch(event.request,{cache:"no-store"}).catch(()=>new Response("Invoice verification requires an internet connection.",{status:503,headers:{"Content-Type":"text/plain"}})));return;}
-    event.respondWith(
-      fetch(event.request,{cache:"no-store"})
-        .then(response=>{
-          if(response.ok){
-            const copy=response.clone();
-            caches.open(CACHE).then(cache=>cache.put("./index.html",copy));
-          }
-          return response;
-        })
-        .catch(()=>caches.match("./index.html"))
-    );
-    return;
+  const request=event.request;
+  if(request.method!=="GET")return;
+  const url=new URL(request.url);
+  if(url.origin!==scope.origin||!url.pathname.startsWith(scope.pathname))return;
+  if(request.mode==="navigate"){
+    // Only the actual application shell may replace the cached shell.
+    if(url.pathname===scope.pathname||url.pathname===new URL(index).pathname){
+      event.respondWith(networkFirst(request,index)); return;
+    }
+    // Verification and other pages remain network-only; never cache their content.
+    event.respondWith(fetch(request,{cache:"no-store"}).catch(unavailable)); return;
   }
-
-  if(["script","style"].includes(event.request.destination)){
-    event.respondWith(
-      fetch(event.request,{cache:"no-store"})
-        .then(response=>{
-          if(response.ok){
-            const copy=response.clone();
-            caches.open(CACHE).then(cache=>cache.put(event.request,copy));
-          }
-          return response;
-        })
-        .catch(()=>caches.match(event.request))
-    );
-    return;
+  if(["script","style","image","font"].includes(request.destination)){
+    event.respondWith(networkFirst(request,request)); 
   }
-
-  event.respondWith(
-    caches.match(event.request).then(cached=>cached||fetch(event.request).then(response=>{
-      if(response.ok&&["image","font"].includes(event.request.destination)){
-        const copy=response.clone();
-        caches.open(CACHE).then(cache=>cache.put(event.request,copy));
-      }
-      return response;
-    }))
-  );
+  // Never cache API, record, or other unclassified requests.
 });

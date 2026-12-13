@@ -246,7 +246,7 @@ export function renderDischargeChargeReview(form,quote){
   if(pending.length){
    const issue=document.createElement("section");issue.className="nmc-discharge-unpriced";
    const heading=document.createElement("strong");heading.textContent=pending.length+" clinical service"+(pending.length===1?" needs":"s need")+" a billing decision";
-   const fundInfo=document.createElement("p");fundInfo.className="wg-invoice-balance";form.prepend(fundInfo);graceBalance(db).then(balance=>{fundInfo.textContent="Waiver Grace available: "+money(balance)+" · Maximum on this invoice: "+money(Math.min(balance,a.patientBalanceCents));}).catch(()=>{fundInfo.textContent="Waiver Grace balance unavailable.";});
+
   const hint=document.createElement("p");hint.textContent="A documented clinical service has no matching active price. Set a one-time charge, exclude it with a reason, or configure its price in Service Prices. Do not add it twice.";
    issue.append(heading,hint);
    for(const item of pending){
